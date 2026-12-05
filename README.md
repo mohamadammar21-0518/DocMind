@@ -1,114 +1,96 @@
+# 🧠 DocMind AI
+
 <div align="center">
-  <img src="https://img.shields.io/badge/Google_Cloud-4285F4?style=for-the-badge&logo=google-cloud&logoColor=white" alt="Google Cloud" />
-  <img src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React" />
-  <img src="https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
-  <br />
   
-  <h1>🧠 DocMind AI</h1>
+  ![AWS](https://img.shields.io/badge/AWS-232F3E?style=for-the-badge&logo=amazon-aws&logoColor=white)
+  ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+  ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+  ![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi)
+  ![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
   
-  <p><strong>A cloud-native Retrieval-Augmented Generation (RAG) application to chat intelligently with your PDFs.</strong></p>
+  **A production-ready containerized RAG application for intelligent PDF interaction**
   
-  <p>
-    <a href="https://docmind-frontend-817865882900.us-central1.run.app"><strong>Live Application</strong></a> · 
-    <a href="#-getting-started"><strong>Getting Started</strong></a> · 
-    <a href="#-architecture"><strong>Architecture</strong></a>
-  </p>
+  [Live Demo](#-live-demo) · [Features](#-features) · [Architecture](#-architecture) · [Deployment](#-deployment)
+
 </div>
 
 ---
 
-> [!NOTE]
-> **Live App:** [docmind-frontend-817865882900.us-central1.run.app](https://docmind-frontend-817865882900.us-central1.run.app)  
-> **Backend API:** [docmind-backend-2jgx6au47a-uc.a.run.app](https://docmind-backend-2jgx6au47a-uc.a.run.app)
+## 🌐 Live Demo
 
-DocMind AI is a full-stack, cloud-native RAG application that allows users to interact with PDF documents using natural language. It is powered by **Groq Llama 3**, **LangChain**, and **ChromaDB**, fully deployed on **Google Cloud Run**.
+> **Frontend:** http://3.26.155.209:3000  
+> **Backend API:** http://3.26.155.209:8080/docs  
+> **Deployment:** AWS EC2 (t3.medium, ap-southeast-2 Sydney)
+
+**Try it now!** Upload a PDF and start asking questions.
 
 ---
 
-## ✨ Features
+## 📋 Overview
 
-- **⚡ Streaming Chat:** Real-time word-by-word streaming responses with page citations and confidence scores.
-- **🔍 Advanced Hybrid Retrieval:** Merges and deduplicates results from both BM25 keyword search and dense vector similarity search.
-- **🎯 Two-Stage Reranking:** Uses a local neural Cross-Encoder reranker by default, escalating to an LLM-based reranker (Groq) only when confidence is low.
-- **🔒 Persistent Storage & Auth:** Secure Clerk authentication with isolated user sessions. Vector stores and chat history survive server scale-to-zero events via persistent volumes (SQLite/PostgreSQL).
-- **🛡️ Enterprise Security:** Built-in per-IP sliding window rate limiting.
-- **📊 Query Observability:** Comprehensive JSONL logging for all queries, capturing chunk distributions, reranker strategies, and confidence scores.
-- **🎙️ Voice & Accessibility:** Full dictation support and Text-to-Speech (TTS) integration directly in the browser.
-- **📝 Smart Output Modes:** Generate map-reduce summaries, structured study notes, and auto-suggested questions based on the document.
+DocMind AI is a full-stack Retrieval-Augmented Generation (RAG) application that allows users to interact with PDF documents using natural language. Built with **Groq Llama 3**, **LangChain**, and **ChromaDB**, deployed on AWS EC2 using Docker containers.
+
+### ✨ Key Features
+
+- **⚡ Real-time Streaming Chat** - Word-by-word streaming responses with page citations and confidence scores
+- **🔍 Hybrid Retrieval** - Combines BM25 keyword search with dense vector similarity search
+- **🎯 Two-Stage Reranking** - Cross-Encoder reranker with LLM fallback for low-confidence results
+- **🔒 Secure Authentication** - Clerk-based authentication with per-user session isolation
+- **🛡️ Rate Limiting** - Sliding window per-IP protection against abuse
+- **📊 Query Observability** - Comprehensive JSONL logging for debugging and analytics
+- **🎙️ Voice Support** - Browser-based dictation and Text-to-Speech integration
+- **📝 Smart Outputs** - Generate summaries, study notes, and auto-suggested questions
+- **💾 Persistent Storage** - ChromaDB vector store with volume mounting for data persistence
 
 ---
 
 ## 🏗 Architecture
 
-The application is split into two distinct pipelines: **Document Ingestion** and **Query Processing**.
+### System Design
 
-### High-Level System Flow
-
-```mermaid
-graph TD
-    %% Document Ingestion Flow
-    subgraph Ingestion [Document Upload Pipeline]
-        A[User PDF Upload] -->|Extract Text| B(PyPDFLoader)
-        B -->|Chunking| C(Text Splitter)
-        C -->|Embedding| D[sentence-transformers]
-        D -->|Store| E[(ChromaDB Vector Store)]
-        B -->|Metadata| F[(SQLite/Postgres Sessions)]
-    end
-
-    %% Query Flow
-    subgraph QueryFlow [User Query Pipeline]
-        G[User Query] --> H{Rate Limiter}
-        H --> I(Hybrid Retriever)
-        E -.->|Vector Search| I
-        E -.->|BM25 Search| I
-        I -->|Top K Results| J{Cross-Encoder Reranker}
-        J -->|Score < 4| K[Groq LLM Reranker]
-        J -->|Score >= 4| L[ChatGroq Llama 3]
-        K --> L
-        L -->|SSE Streaming| M([Frontend UI])
-    end
-    
-    %% Styling
-    classDef db fill:#f9f,stroke:#333,stroke-width:2px;
-    class E,F db;
+```
+User Browser
+    ↓
+Frontend Container (React + Vite + nginx)
+    ↓ HTTP API Calls
+Backend Container (FastAPI + Python)
+    ├── RAG Engine (LangChain)
+    ├── Vector Database (ChromaDB)
+    ├── BM25 + Semantic Search
+    ├── Cross-Encoder Reranking
+    └── LLM API (Groq)
 ```
 
-> [!TIP]
-> **State Management:** The LangChain QA chain is kept in-memory for rapid execution. If the Cloud Run container scales to zero, the user is intelligently prompted to reload their document, while all metadata and chat history remains safely stored in the database.
-
----
-
-## 🛠 Tech Stack
+### Tech Stack
 
 | Layer | Technology |
 |---|---|
 | **Frontend** | React 18, Vite, Framer Motion, react-pdf, Clerk Auth |
 | **Backend** | FastAPI, Uvicorn, Python 3.11 |
-| **LLM Inference** | Groq API (GPT-OSS 20B / GPT-OSS 120B / Gemma 2 9B) |
-| **RAG Framework** | LangChain, LangChain-Groq, LangChain-Community |
-| **Vector DB** | ChromaDB PersistentClient (Volume Mount) |
-| **Embeddings** | sentence-transformers (`all-MiniLM-L6-v2`); lightweight fallback |
-| **Retrieval** | BM25 (`rank-bm25`) + Vector Cosine Similarity |
-| **Session Store** | SQLAlchemy (SQLite for Dev / PostgreSQL for Prod) |
-| **Deployment** | Docker, Google Cloud Run |
+| **LLM** | Groq API (Llama 3 70B) |
+| **RAG Framework** | LangChain, ChromaDB, sentence-transformers |
+| **Embeddings** | sentence-transformers (all-MiniLM-L6-v2) |
+| **Retrieval** | BM25 (rank-bm25) + Vector Cosine Similarity |
+| **Reranking** | Cross-Encoder + Groq LLM fallback |
+| **Storage** | SQLite (sessions), ChromaDB (vectors), Docker volumes |
+| **Containerization** | Docker, Docker Compose |
+| **Deployment** | AWS EC2 (t3.medium), Ubuntu 22.04 |
+| **Networking** | nginx reverse proxy, AWS Security Groups |
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Local Development
 
 ### Prerequisites
-- Python 3.11+ & Node.js 18+
-- [Groq API Key](https://console.groq.com) (Free)
-- [Clerk Account](https://clerk.com) (Free)
 
-### 1. Clone the Repository
-```bash
-git clone https://github.com/mohamadammar21-0518/DocMind-AI.git
-cd DocMind-AI
-```
+- Python 3.11+
+- Node.js 18+
+- Docker Desktop
+- [Groq API Key](https://console.groq.com/keys) (free)
+- [Clerk Account](https://clerk.com) (free)
 
-### 2. Start the Backend API
+### 1. Backend Setup
+
 ```bash
 cd backend
 python -m venv venv
@@ -118,12 +100,12 @@ venv\Scripts\activate        # Windows
 pip install -r requirements.txt
 ```
 
-Create a `backend/.env` file:
+Create `backend/.env`:
 ```env
-GROQ_API_KEY=gsk_your_key_here
+GROQ_API_KEY=your_groq_key_here
 DATABASE_URL=sqlite:///./sessions.db
 CHROMA_PERSIST_DIR=./chroma_db
-ADMIN_API_KEY=local_dev_secret
+ADMIN_API_KEY=your_admin_key_here
 ```
 
 Run the server:
@@ -131,73 +113,456 @@ Run the server:
 uvicorn main:app --reload --port 8000
 ```
 
-### 3. Start the Frontend
-In a new terminal window:
+### 2. Frontend Setup
+
 ```bash
 cd frontend
 npm install
 ```
 
-Create a `frontend/.env.local` file:
+Create `frontend/.env.local`:
 ```env
 VITE_API_URL=http://localhost:8000
-VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_clerk_key_here
+VITE_CLERK_PUBLISHABLE_KEY=your_clerk_key_here
 ```
 
-Run the development server:
+Run the dev server:
 ```bash
 npm run dev
 ```
-Navigate to **http://localhost:5173** to view the application!
+
+Navigate to **http://localhost:5173**
 
 ---
 
-## ☁️ Deployment (Google Cloud Run)
+## 🐳 Docker Development
 
-### Backend Deployment
-Deploy the FastAPI backend directly to Cloud Run:
+### Run with Docker Compose
+
+Create `docker-compose.yml`:
+
+```yaml
+version: '3.8'
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8080"
+    environment:
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - ADMIN_API_KEY=${ADMIN_API_KEY}
+      - CHROMA_PERSIST_DIR=/data/chroma_db
+      - USE_LOCAL_MODELS=true
+    volumes:
+      - backend-data:/data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        - VITE_API_URL=http://localhost:8000
+        - VITE_CLERK_PUBLISHABLE_KEY=${VITE_CLERK_PUBLISHABLE_KEY}
+    ports:
+      - "3000:8080"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  backend-data:
+```
+
+Create `.env`:
+```env
+GROQ_API_KEY=your_groq_key_here
+ADMIN_API_KEY=admin_secure_key_here
+VITE_CLERK_PUBLISHABLE_KEY=your_clerk_key_here
+```
+
+Run:
+```bash
+docker-compose up -d
+docker-compose logs -f
+```
+
+Access:
+- Frontend: http://localhost:3000
+- Backend: http://localhost:8000/docs
+
+---
+
+## ☁️ AWS EC2 Deployment
+
+### Architecture Overview
+
+The production deployment runs on a single AWS EC2 instance with:
+- **Instance Type:** t3.medium (4GB RAM, 2 vCPU)
+- **Storage:** 40GB EBS gp3 volume
+- **Region:** ap-southeast-2 (Sydney)
+- **OS:** Ubuntu 22.04 LTS
+- **Containers:** 2 Docker containers (backend + frontend)
+
+### Prerequisites
+
+- AWS Account
+- AWS CLI configured
+- EC2 key pair
+- Security Groups configured (ports 22, 8080, 3000)
+
+### Step-by-Step Deployment
+
+#### 1. Launch EC2 Instance
+
+```bash
+# Launch t3.medium instance
+aws ec2 run-instances \
+  --image-id ami-0c55b159cbfafe1f0 \  # Ubuntu 22.04 LTS
+  --instance-type t3.medium \
+  --key-name your-key-pair \
+  --security-group-ids sg-xxxxx \
+  --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":40}}]' \
+  --region ap-southeast-2
+```
+
+#### 2. Connect to EC2
+
+```bash
+# Via SSH
+ssh -i "your-key.pem" ubuntu@YOUR_EC2_PUBLIC_IP
+
+# Or use EC2 Instance Connect (browser-based)
+```
+
+#### 3. Install Docker
+
+```bash
+# Update system
+sudo apt update && sudo apt upgrade -y
+
+# Install Docker
+curl -fsSL https://get.docker.com -o get-docker.sh
+sudo sh get-docker.sh
+
+# Add user to docker group
+sudo usermod -aG docker ubuntu
+newgrp docker
+
+# Verify
+docker --version
+```
+
+#### 4. Clone Repository
+
+```bash
+git clone https://github.com/mohamadammar21-0518/DocMind-AI.git
+cd DocMind-AI
+```
+
+#### 5. Build Backend
+
 ```bash
 cd backend
-gcloud run deploy docmind-backend \
-  --source . \
-  --region us-central1 \
-  --allow-unauthenticated \
-  --set-env-vars GROQ_API_KEY=your_key,DATABASE_URL=postgresql://...
+docker build -t docmind-backend .
+cd ..
 ```
-*(Ensure you mount a Cloud Run volume at `/data` and set `CHROMA_PERSIST_DIR=/data/chroma_db` for persistence).*
 
-### Frontend Deployment
-Build the React application with production variables and deploy:
+#### 6. Build Frontend
+
 ```bash
 cd frontend
-npm run build
-
-gcloud run deploy docmind-frontend \
-  --source . \
-  --region us-central1 \
-  --allow-unauthenticated
+docker build \
+  --build-arg VITE_API_URL="http://YOUR_EC2_IP:8080" \
+  --build-arg VITE_CLERK_PUBLISHABLE_KEY="your_clerk_key" \
+  -t docmind-frontend .
+cd ..
 ```
+
+#### 7. Run Containers
+
+```bash
+# Run backend
+docker run -d \
+  --name docmind-backend \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -e GROQ_API_KEY="your_groq_key" \
+  -e ADMIN_API_KEY="your_admin_key" \
+  -e CHROMA_PERSIST_DIR="/data/chroma_db" \
+  -e USE_LOCAL_MODELS="true" \
+  -v backend-data:/data \
+  docmind-backend:latest
+
+# Run frontend
+docker run -d \
+  --name docmind-frontend \
+  --restart unless-stopped \
+  -p 3000:8080 \
+  docmind-frontend:latest
+```
+
+#### 8. Configure Security Group
+
+**Inbound Rules:**
+- **SSH:** Port 22, Source: Your IP
+- **Backend API:** Port 8080, Source: 0.0.0.0/0
+- **Frontend:** Port 3000, Source: 0.0.0.0/0
+
+#### 9. Verify Deployment
+
+```bash
+# Check containers
+docker ps
+
+# Check logs
+docker logs docmind-backend
+docker logs docmind-frontend
+
+# Test locally
+curl http://localhost:8080/docs
+curl http://localhost:3000
+```
+
+#### 10. Access Application
+
+- **Frontend:** `http://YOUR_EC2_IP:3000`
+- **Backend API:** `http://YOUR_EC2_IP:8080/docs`
 
 ---
 
-## 🔌 Core API Reference
+## 📊 API Endpoints
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/upload` | `POST` | Upload and index PDFs into ChromaDB. |
-| `/chat/stream` | `POST` | Streaming Q&A using Server-Sent Events (SSE). |
-| `/summarize` | `POST` | Trigger Map-Reduce document summarization. |
-| `/study-notes` | `POST` | Generate structured educational study notes. |
-| `/session/{id}` | `GET` | Retrieve session state, chat history, and metadata. |
-| `/admin/query-logs` | `GET` | *(Requires `X-Admin-Api-Key`)* Fetch recent observability logs. |
+| `/docs` | GET | Interactive Swagger API documentation |
+| `/upload` | POST | Upload and index PDF into ChromaDB |
+| `/chat/stream` | POST | Streaming Q&A with Server-Sent Events |
+| `/summarize` | POST | Generate map-reduce document summary |
+| `/study-notes` | POST | Create structured study notes |
+| `/session/{id}` | GET | Retrieve session state and chat history |
+| `/admin/query-logs` | GET | Fetch query logs (requires admin key) |
+
+### Example Usage
+
+```bash
+# Upload PDF
+curl -X POST "http://3.26.155.209:8080/upload" \
+  -H "Content-Type: multipart/form-data" \
+  -F "file=@document.pdf" \
+  -F "user_id=user123" \
+  -F "groq_api_key=your_key"
+
+# Stream chat
+curl -X POST "http://3.26.155.209:8080/chat/stream" \
+  -H "Content-Type: application/json" \
+  -d '{"user_id":"user123","session_id":"sess1","query":"What is this document about?"}'
+```
 
 ---
 
-## ⚠️ Known Limitations
-- **In-Memory QA Chain:** LangChain objects are not serializable. Users must re-upload documents if the backend container cold-starts.
-- **Evaluation Requirements:** The `/evaluate` endpoint (using RAGAS) operates locally only and requires `pip install ragas datasets` to function.
+## 💰 Cost Analysis
+
+### AWS EC2 Deployment
+
+**Instance:** t3.medium
+- **Hourly:** $0.0416/hour
+- **Monthly:** ~$30/month
+- **With $100 credits:** ~3.3 months free
+
+**Storage:** 40GB EBS gp3
+- **Monthly:** ~$3.20/month
+
+**Data Transfer:**
+- First 100GB/month: Free
+- Beyond: $0.09/GB
+
+**Total Monthly Cost:** ~$33/month
+
+### Free Tier Eligibility
+
+New AWS accounts get:
+- 750 hours/month of t2.micro (12 months) - not used here
+- $100 in credits (applied to this deployment)
+
+---
+
+## 🔐 Security Best Practices
+
+✅ **Environment Variables:** All secrets stored as env vars, never hardcoded  
+✅ **API Keys:** Groq and Clerk keys secured via environment  
+✅ **Rate Limiting:** Per-IP sliding window protection  
+✅ **Input Validation:** FastAPI Pydantic models validate all inputs  
+✅ **CORS:** Configured for frontend origin only  
+✅ **Security Groups:** Minimal port exposure (only 22, 8080, 3000)  
+✅ **Docker Volumes:** Persistent data isolated from containers  
+✅ **Health Checks:** `/docs` endpoint for monitoring  
+✅ **Logging:** Comprehensive query logging for audit trails
+
+---
+
+## 📈 Monitoring & Maintenance
+
+### Check Container Status
+
+```bash
+# List running containers
+docker ps
+
+# View logs
+docker logs -f docmind-backend
+docker logs -f docmind-frontend
+
+# Container resource usage
+docker stats
+```
+
+### Restart Containers
+
+```bash
+docker restart docmind-backend
+docker restart docmind-frontend
+```
+
+### Update Application
+
+```bash
+# Pull latest code
+cd ~/DocMind-AI
+git pull
+
+# Rebuild and restart
+docker stop docmind-backend docmind-frontend
+docker rm docmind-backend docmind-frontend
+
+# Rebuild images
+cd backend && docker build -t docmind-backend . && cd ..
+cd frontend && docker build --build-arg VITE_API_URL="http://3.26.155.209:8080" --build-arg VITE_CLERK_PUBLISHABLE_KEY="your_key" -t docmind-frontend . && cd ..
+
+# Run containers again (same commands as step 7)
+```
+
+### Backup Data
+
+```bash
+# Backup ChromaDB volume
+docker run --rm -v backend-data:/data -v $(pwd):/backup ubuntu tar czf /backup/backend-data.tar.gz /data
+
+# Restore
+docker run --rm -v backend-data:/data -v $(pwd):/backup ubuntu tar xzf /backup/backend-data.tar.gz -C /
+```
+
+---
+
+## 🛠️ Troubleshooting
+
+### Backend Won't Start
+
+```bash
+# Check logs
+docker logs docmind-backend
+
+# Common issues:
+# - Invalid GROQ_API_KEY
+# - Port 8080 already in use
+# - Insufficient memory
+```
+
+### Frontend Can't Reach Backend
+
+```bash
+# Verify backend is accessible
+curl http://YOUR_EC2_IP:8080/docs
+
+# Check VITE_API_URL is correct (baked into image at build time)
+# If wrong, rebuild frontend with correct URL
+```
+
+### Out of Disk Space
+
+```bash
+# Check disk usage
+df -h
+
+# Clean Docker resources
+docker system prune -a -f
+
+# Remove unused volumes
+docker volume prune
+```
+
+### Container Memory Issues
+
+```bash
+# Check memory usage
+docker stats
+
+# If backend OOMs, upgrade to larger instance (t3.large)
+```
+
+---
+
+## 🚧 Future Enhancements
+
+- [ ] **HTTPS/SSL:** Add Let's Encrypt SSL certificates via Caddy or nginx
+- [ ] **Custom Domain:** Point domain to EC2 Elastic IP
+- [ ] **Load Balancer:** Add ALB for high availability
+- [ ] **Auto-scaling:** Implement Auto Scaling Group for traffic spikes
+- [ ] **CI/CD:** GitHub Actions for automated deployments
+- [ ] **Monitoring:** CloudWatch metrics and alarms
+- [ ] **Database:** Migrate to RDS PostgreSQL for production
+- [ ] **CDN:** CloudFront for frontend static assets
+- [ ] **Backup:** Automated S3 backups for ChromaDB data
+- [ ] **Multi-region:** Deploy to multiple AWS regions
+
+---
+
+## 📚 Learning Resources
+
+- [Docker Documentation](https://docs.docker.com/)
+- [AWS EC2 Guide](https://docs.aws.amazon.com/ec2/)
+- [FastAPI Docs](https://fastapi.tiangolo.com/)
+- [LangChain Docs](https://python.langchain.com/)
+- [Groq API](https://console.groq.com/docs)
+- [Clerk Authentication](https://clerk.com/docs)
+
+---
+
+## 🤝 Contributing
+
+Contributions welcome! Please:
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+---
 
 ## 📄 License
-This project is licensed under the **MIT License**.
 
-> Developed as a modern cloud-computing and AI portfolio project by **Mohamad Ammar**.
+This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
+
+---
+
+## 👨‍💻 Author
+
+**Mohamad Ammar**  
+GitHub: [@mohamadammar21-0518](https://github.com/mohamadammar21-0518)
+
+---
+
+## 🙏 Acknowledgments
+
+- **Groq** for fast LLM inference
+- **LangChain** for RAG framework
+- **Clerk** for authentication
+- **FastAPI** for backend framework
+- **React** for frontend framework
+- **AWS** for cloud infrastructure
+
+---
+
+<div align="center">
+  <sub>Built with ❤️ using FastAPI, React, Docker, and AWS</sub>
+</div>
