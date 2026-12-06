@@ -60,8 +60,11 @@ jobs:
             echo "⏳ Waiting for backend to be healthy..."
             sleep 10
             
-            echo "🔨 Building frontend Docker image..."
-            docker build -t docmind-frontend:latest ./frontend
+            echo "🔨 Building frontend Docker image with environment variables..."
+            docker build -t docmind-frontend:latest \
+              --build-arg VITE_API_URL=http://3.26.155.209:8080 \
+              --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_test_ZG9taW5hbnQtbXVzdGFuZy0yNy5jbGVyay5hY2NvdW50cy5kZXYk \
+              ./frontend
             
             echo "🛑 Stopping old frontend container..."
             docker stop docmind-frontend || true
@@ -71,7 +74,7 @@ jobs:
             docker run -d \
               --name docmind-frontend \
               --restart unless-stopped \
-              -p 3000:3000 \
+              -p 3000:8080 \
               docmind-frontend:latest
             
             echo "⏳ Waiting for frontend to be ready..."
