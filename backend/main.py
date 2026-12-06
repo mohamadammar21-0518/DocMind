@@ -31,6 +31,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://localhost:4173",
+        "http://3.26.155.209:3000",  # Production EC2 frontend
         "https://docmind-frontend-817865882900.us-central1.run.app",
         "https://docmind-ai-501117.web.app",
         "https://docmind-ai-501117.firebaseapp.com",
