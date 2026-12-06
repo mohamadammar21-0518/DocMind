@@ -32,8 +32,10 @@ from langchain_core.messages import HumanMessage, AIMessage
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnablePassthrough, RunnableLambda
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 
 load_dotenv()
+os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 CHROMA_DIR      = os.getenv("CHROMA_PERSIST_DIR", "/data/chroma_db")
@@ -82,7 +84,7 @@ RERANK_MODEL    = "openai/gpt-oss-20b"
 # It maps text to a 64-dim vector via hashed character-trigram counts. Not truly
 # semantic, but keeps the app working on the 512MB Render free tier where the
 # real model would OOM. Kept at module scope so it can be reused as a fallback.
-class LightweightEmbedding:
+class LightweightEmbedding(Embeddings):
     """Hash-based 64-dim embedding — the dependency-free fallback path."""
     def __call__(self, input):
         results = []
@@ -97,6 +99,12 @@ class LightweightEmbedding:
             vec = [x / norm for x in vec]
             results.append(vec)
         return results
+
+    def embed_documents(self, texts):
+        return self(texts)
+
+    def embed_query(self, text):
+        return self([text])[0]
 
 
 # Cache so the (slow) model load happens once per process.
@@ -149,7 +157,6 @@ def get_embeddings() -> tuple:
 GROQ_MODELS = {
     "GPT-OSS 20B (Fast)"          : "openai/gpt-oss-20b",
     "GPT-OSS 120B (Best Quality)" : "openai/gpt-oss-120b",
-    "Gemma 2 9B"                  : "gemma2-9b-it",
 }
 
 
@@ -256,97 +263,85 @@ def load_and_split_multiple_pdfs(pdf_files, chunk_size=1000, chunk_overlap=200):
 
 
 # ── 2. Vector Store ────────────────────────────────────────────────────────────
-def build_vectorstore(chunks, session_id: str = "default", collection_name: str = None):
-    """
-    Build a persistent ChromaDB vector store over the given chunks.
+class ChromaEmbeddingAdapter:
+    def __init__(self, embedding):
+        self.embedding = embedding
 
-    Uses real semantic embeddings (all-MiniLM-L6-v2) when available, and
-    transparently falls back to the hash-based LightweightEmbedding when the
-    real model can't be loaded (e.g. on the 512MB free tier). Either way the
-    returned object exposes the same .similarity_search() / .get() interface.
+    def __call__(self, input):
+        if hasattr(self.embedding, "embed_documents"):
+            return self.embedding.embed_documents(input)
+        return self.embedding(input)
 
-    Parameters
-    ----------
-    chunks        : list[Document]  — text chunks to index
-    session_id    : str             — per-user namespace; collection is f"pdf_{session_id}"
-    collection_name: str | None     — override the derived collection name (legacy callers)
+    def name(self):
+        return "docmind_embedding"
 
-    Returns
-    -------
-    dict with keys:
-        "store"       : SimpleVectorStore instance
-        "is_fallback" : bool — True when LightweightEmbedding was used
-    """
-    import chromadb as _chromadb
 
-    ef, is_fallback = get_embeddings()
+class SimpleVectorStore:
+    def __init__(self, collection):
+        self.col = collection
 
-    # Derive collection name from session_id unless caller overrides it.
-    if collection_name is None:
-        collection_name = f"pdf_{session_id}"
+    def similarity_search(self, query, k=6):
+        count = self.col.count()
+        if not count:
+            return []
+        results = self.col.query(query_texts=[query], n_results=min(k, count))
+        return [
+            Document(page_content=doc, metadata=meta or {})
+            for doc, meta in zip(results["documents"][0], results["metadatas"][0])
+        ]
 
-    chroma_client = _chromadb.PersistentClient(path=CHROMA_DIR)
+    def get(self):
+        return self.col.get(include=["documents", "metadatas"])
 
-    # ChromaDB expects an embedding_function that is __call__(input) -> list[list[float]].
-    # - HuggingFaceEmbeddings is NOT callable; it exposes .embed_documents(list[str]).
-    # - LightweightEmbedding IS callable with the same signature Chroma wants.
-    # This adapter normalises both into the ChromaDB interface.
-    class ChromaEmbeddingAdapter:
-        def __init__(self, fn):
-            self.fn = fn
-        def __call__(self, input):
-            # input is a list[str] of texts to embed.
-            if hasattr(self.fn, "embed_documents"):
-                return self.fn.embed_documents(input)
-            return self.fn(input)
-        # ChromaDB also checks for a name attribute in some versions.
-        def name(self):
-            return "docmind_embedding"
 
-    # Always delete existing collection to avoid dimension mismatch when switching
-    # between real (384-dim) and fallback (64-dim) embeddings across deploys.
-    try:
-        chroma_client.delete_collection(name=collection_name)
-    except Exception:
-        pass  # collection didn't exist yet
+def chroma_client():
+    import chromadb
 
-    collection = chroma_client.create_collection(
-        name               = collection_name,
-        embedding_function = ChromaEmbeddingAdapter(ef),
-        metadata           = {"hnsw:space": "cosine"},
+    return chromadb.PersistentClient(path=CHROMA_DIR)
+
+
+def delete_vectorstore(collection_name):
+    client = chroma_client()
+    if collection_name in {collection.name for collection in client.list_collections()}:
+        client.delete_collection(name=collection_name)
+
+
+def build_vectorstore(chunks, session_id="default", collection_name=None, model_name="openai/gpt-oss-20b"):
+    embedding, is_fallback = get_embeddings()
+    name = collection_name or f"pdf_{session_id}"
+    collection = chroma_client().create_collection(
+        name=name,
+        embedding_function=ChromaEmbeddingAdapter(embedding),
+        metadata={"hnsw:space": "cosine", "model_name": model_name},
     )
-
-    # Add documents in batches
-    texts     = [c.page_content for c in chunks]
-    metadatas = [c.metadata     for c in chunks]
-    ids       = [str(i)         for i in range(len(chunks))]
-
-    batch = 100
-    for i in range(0, len(texts), batch):
+    for start in range(0, len(chunks), 100):
+        batch = chunks[start:start + 100]
         collection.add(
-            documents = texts[i:i+batch],
-            metadatas = metadatas[i:i+batch],
-            ids       = ids[i:i+batch],
+            documents=[chunk.page_content for chunk in batch],
+            metadatas=[chunk.metadata for chunk in batch],
+            ids=[str(i) for i in range(start, start + len(batch))],
         )
-
-    mode = "lightweight (hash)" if is_fallback else "semantic (MiniLM)"
-    print(f"[RAG] Vector store built with {len(chunks)} chunks — embeddings: {mode}")
-
-    class SimpleVectorStore:
-        def __init__(self, col):
-            self.col = col
-        def similarity_search(self, query, k=6):
-            results = self.col.query(query_texts=[query], n_results=min(k, len(texts)))
-            docs = []
-            for i, doc in enumerate(results["documents"][0]):
-                meta = results["metadatas"][0][i] if results["metadatas"] else {}
-                docs.append(Document(page_content=doc, metadata=meta))
-            return docs
-        def get(self):
-            all_docs = self.col.get()
-            return {"documents": all_docs["documents"], "metadatas": all_docs["metadatas"]}
-
     return {"store": SimpleVectorStore(collection), "is_fallback": is_fallback}
+
+
+def reopen_vectorstore(collection_name, is_fallback):
+    if is_fallback:
+        embedding = LightweightEmbedding()
+    else:
+        embedding, fell_back = get_embeddings()
+        if fell_back:
+            raise RuntimeError("The original embedding model is unavailable.")
+    collection = chroma_client().get_collection(
+        name=collection_name, embedding_function=ChromaEmbeddingAdapter(embedding),
+    )
+    store = SimpleVectorStore(collection)
+    data = store.get()
+    chunks = [
+        Document(page_content=doc, metadata=meta or {})
+        for doc, meta in zip(data["documents"], data["metadatas"])
+    ]
+    model_name = (collection.metadata or {}).get("model_name", "openai/gpt-oss-20b")
+    return store, chunks, model_name
 
 
 # ── 3. Hybrid Retriever (BM25 + Vector + Reranker) ────────────────────────────
@@ -515,11 +510,14 @@ def _parse_score_map(raw, expected):
 
 # ── 4. QA Chain ───────────────────────────────────────────────────────────────
 def build_qa_chain(vectorstore, chunks, groq_api_key, model_name="openai/gpt-oss-20b"):
-    # Fallback order if a model hits rate limit
+    if model_name not in GROQ_MODELS.values():
+        model_name = "openai/gpt-oss-20b"
+
+    # Model order if client initialization fails
     fallback_models = [
         model_name,
         "openai/gpt-oss-20b",
-        "gemma2-9b-it",
+        "openai/gpt-oss-120b",
     ]
     # Remove duplicates while preserving order
     seen = set()
@@ -561,24 +559,25 @@ def build_qa_chain(vectorstore, chunks, groq_api_key, model_name="openai/gpt-oss
         ("human", "{question}"),
     ])
 
-    def retrieve_and_rerank(x):
-        query    = x["question"]
-        docs     = hybrid_retriever.invoke(query)
-        reranked = rerank_documents(query, docs, top_k=4, llm=rerank_llm)
-        return "\n\n".join(doc.page_content for doc in reranked)
+    def retrieve_context(question):
+        docs = hybrid_retriever.invoke(question)
+        return rerank_documents(question, docs, top_k=4, llm=rerank_llm)
 
+    answer_from_context = qa_prompt | llm | StrOutputParser()
     chain = (
         RunnablePassthrough.assign(
-            context=RunnableLambda(retrieve_and_rerank)
+            context=RunnableLambda(lambda request: "\n\n".join(
+                doc.page_content for doc in retrieve_context(request["question"])
+            ))
         )
-        | qa_prompt
-        | llm
-        | StrOutputParser()
+        | answer_from_context
     )
 
     print(f"[RAG] QA chain ready — model: {model_name} | Hybrid + LLM Reranking ON")
     return {
         "chain"           : chain,
+        "retrieve_context": retrieve_context,
+        "answer_from_context": answer_from_context,
         "retriever"       : hybrid_retriever,
         "vectorstore"     : vectorstore,
         "llm"             : llm,
@@ -876,82 +875,55 @@ def generate_suggested_questions(chain_dict):
 
 # ── 9. RAGAS Evaluation ───────────────────────────────────────────────────────
 def evaluate_rag(chain_dict, test_questions: list) -> dict:
-    """
-    Evaluate RAG pipeline using RAGAS 0.4.x API:
-    - Faithfulness: answer grounded in context (no hallucination)
-    - Answer Relevancy: answer addresses the question
-    - Context Precision: retrieved chunks are relevant
-    """
-    try:
-        from ragas import evaluate, EvaluationDataset
-        from ragas.metrics import faithfulness, answer_relevancy, context_precision
-        from ragas.llms import LangchainLLMWrapper
-        from ragas.embeddings import LangchainEmbeddingsWrapper
-        from ragas import SingleTurnSample
-    except ImportError as e:
-        return {"error": f"RAGAS import failed: {e}. Run: pip install ragas datasets"}
-
-    retriever  = chain_dict["retriever"]
-    llm        = chain_dict["llm"]
-    rerank_llm = chain_dict.get("rerank_llm")
-
-    print(f"[RAGAS] Evaluating {len(test_questions)} questions...")
+    from ragas import EvaluationDataset, SingleTurnSample, evaluate
+    from ragas.embeddings import LangchainEmbeddingsWrapper
+    from ragas.llms import LangchainLLMWrapper
+    from ragas.metrics import Faithfulness, LLMContextPrecisionWithoutReference, ResponseRelevancy
+    from ragas.run_config import RunConfig
 
     samples = []
-    for q in test_questions:
-        try:
-            result   = ask(chain_dict, q, [])
-            answer   = result["answer"]
-            raw_docs = retriever.invoke(q)
-            top_docs = rerank_documents(q, raw_docs, top_k=4, llm=rerank_llm)
-            contexts = [doc.page_content for doc in top_docs]
-
-            samples.append(SingleTurnSample(
-                user_input        = q,
-                response          = answer,
-                retrieved_contexts= contexts,
-                reference         = "",   # not needed for these metrics
-            ))
-        except Exception as e:
-            print(f"[RAGAS] Skipping '{q}': {e}")
+    for question in test_questions:
+        contexts = [doc.page_content for doc in chain_dict["retrieve_context"](question)]
+        if not contexts:
+            continue
+        answer = chain_dict["answer_from_context"].invoke({
+            "question": question,
+            "chat_history": [],
+            "context": "\n\n".join(contexts),
+        })
+        samples.append(SingleTurnSample(
+            user_input=question, response=answer, retrieved_contexts=contexts,
+        ))
 
     if not samples:
-        return {"error": "No questions could be evaluated."}
+        return {"error": "No document passages were available for these questions."}
 
-    dataset   = EvaluationDataset(samples=samples)
-    ragas_llm = LangchainLLMWrapper(llm)
-    # Reuse the same cached embeddings (real MiniLM, or the lightweight
-    # fallback) that the vector store uses — keeps memory use down and
-    # avoids a second model load.
-    ragas_emb = LangchainEmbeddingsWrapper(get_embeddings()[0])  # [0] = fn, [1] = is_fallback bool
+    metrics = {
+        "faithfulness": Faithfulness(),
+        "answer_relevancy": ResponseRelevancy(),
+        "context_precision": LLMContextPrecisionWithoutReference(),
+    }
+    result = evaluate(
+        EvaluationDataset(samples=samples),
+        metrics=list(metrics.values()),
+        llm=LangchainLLMWrapper(chain_dict["llm"], bypass_n=True, bypass_temperature=True),
+        embeddings=LangchainEmbeddingsWrapper(get_embeddings()[0]),
+        run_config=RunConfig(max_workers=1, max_retries=2, timeout=45),
+        show_progress=False,
+    )
 
-    try:
-        results = evaluate(
-            dataset,
-            metrics   = [faithfulness, answer_relevancy, context_precision],
-            llm       = ragas_llm,
-            embeddings= ragas_emb,
-        )
+    rows = []
+    for sample, scores in zip(samples, result.scores, strict=True):
+        row = {"user_input": sample.user_input, "response": sample.response}
+        for name, metric in metrics.items():
+            score = scores.get(metric.name)
+            row[name] = round(float(score), 3) if score is not None and math.isfinite(score) else None
+        rows.append(row)
 
-        df = results.to_pandas()
-
-        # Column names vary slightly by version — find them safely
-        faith_col   = next((c for c in df.columns if "faith"   in c.lower()), None)
-        relev_col   = next((c for c in df.columns if "relevan" in c.lower()), None)
-        prec_col    = next((c for c in df.columns if "precis"  in c.lower()), None)
-
-        def safe_mean(col):
-            return round(float(df[col].mean()), 3) if col and col in df.columns else 0.0
-
-        summary = {
-            "faithfulness"     : safe_mean(faith_col),
-            "answer_relevancy" : safe_mean(relev_col),
-            "context_precision": safe_mean(prec_col),
-            "per_question"     : df.to_dict("records"),
-            "columns"          : list(df.columns),
-        }
-        print(f"[RAGAS] Done: {summary}")
-        return summary
-
-    except Exception as e:
-        return {"error": f"Evaluation failed: {e}"}
+    summary = {}
+    for name in metrics:
+        values = [row[name] for row in rows if row[name] is not None]
+        summary[name] = round(sum(values) / len(values), 3) if values else None
+    if all(score is None for score in summary.values()):
+        return {"error": "RAGAS did not return scores. Check the model connection and try again."}
+    return {**summary, "per_question": rows}

@@ -2,105 +2,49 @@ name: Deploy to AWS EC2
 
 on:
   push:
-    branches: [ main ]
-  workflow_dispatch:  # Allows manual trigger from GitHub Actions tab
+    branches: [main]
+  workflow_dispatch:
 
-env:
-  EC2_HOST: ${{ secrets.EC2_HOST }}
-  EC2_USER: ubuntu
+permissions:
+  contents: read
+
+concurrency:
+  group: docmind-ec2-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
+      DOCMIND_DOMAIN: ${{ vars.DOCMIND_DOMAIN }}
+      CLERK_ISSUER: ${{ vars.CLERK_ISSUER }}
+      VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v3
-
-      - name: Configure SSH
+      - name: Build and deploy over SSH
+        shell: bash
         run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/ec2-key.pem
-          chmod 600 ~/.ssh/ec2-key.pem
-          ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
-
-      - name: Deploy to EC2
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
-        run: |
-          ssh -i ~/.ssh/ec2-key.pem ${EC2_USER}@${EC2_HOST} << 'ENDSSH'
-            set -e
-            
-            echo "📦 Navigating to project directory..."
-            cd /home/ubuntu/DocMind-AI
-            
-            echo "📥 Pulling latest code from main branch..."
-            git pull origin main
-            
-            echo "🔨 Building backend Docker image..."
-            docker build -t docmind-backend:latest ./backend
-            
-            echo "🛑 Stopping old backend container..."
-            docker stop docmind-backend || true
-            docker rm docmind-backend || true
-            
-            echo "🚀 Starting new backend container..."
-            docker run -d \
-              --name docmind-backend \
-              --restart unless-stopped \
-              -p 8080:8080 \
-              -e GROQ_API_KEY="${GROQ_API_KEY}" \
-              -e ADMIN_API_KEY="${ADMIN_API_KEY}" \
-              -e CHROMA_PERSIST_DIR=/data/chroma_db \
-              -e USE_LOCAL_MODELS=true \
-              -v backend-data:/data \
-              docmind-backend:latest
-            
-            echo "⏳ Waiting for backend to be healthy..."
-            sleep 10
-            
-            echo "🔨 Building frontend Docker image with environment variables..."
-            docker build -t docmind-frontend:latest \
-              --build-arg VITE_API_URL=http://3.26.155.209:8080 \
-              --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_test_ZG9taW5hbnQtbXVzdGFuZy0yNy5jbGVyay5hY2NvdW50cy5kZXYk \
-              ./frontend
-            
-            echo "🛑 Stopping old frontend container..."
-            docker stop docmind-frontend || true
-            docker rm docmind-frontend || true
-            
-            echo "🚀 Starting new frontend container..."
-            docker run -d \
-              --name docmind-frontend \
-              --restart unless-stopped \
-              -p 3000:8080 \
-              docmind-frontend:latest
-            
-            echo "⏳ Waiting for frontend to be ready..."
-            sleep 10
-            
-            echo "🧹 Cleaning up old Docker images..."
-            docker image prune -f
-            
-            echo "✅ Deployment completed successfully!"
-            
-            echo "📊 Container status:"
-            docker ps --filter "name=docmind"
-            
-            echo "💾 Disk usage:"
-            df -h | grep -E "Filesystem|/dev/nvme0n1p1"
-            
-            echo "🔍 Backend health check:"
-            curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" http://localhost:8080/docs || echo "Backend not responding yet"
-            
-            echo "🔍 Frontend health check:"
-            curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" http://localhost:3000 || echo "Frontend not responding yet"
-          ENDSSH
-
-      - name: Deployment Summary
-        run: |
-          echo "🎉 Deployment to EC2 completed!"
-          echo "📍 Frontend: http://${{ secrets.EC2_HOST }}:3000"
-          echo "📍 Backend: http://${{ secrets.EC2_HOST }}:8080/docs"
-          echo "⏰ Deployed at: $(date)"
+          set -euo pipefail
+          for name in EC2_HOST EC2_SSH_KEY EC2_KNOWN_HOSTS GROQ_API_KEY ADMIN_API_KEY DOCMIND_DOMAIN CLERK_ISSUER VITE_CLERK_PUBLISHABLE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing deployment setting $name"
+              exit 1
+            fi
+          done
+          [[ "$DOCMIND_DOMAIN" =~ ^[a-zA-Z0-9.-]+$ ]]
+          [[ "$CLERK_ISSUER" =~ ^https://[a-zA-Z0-9.-]+$ ]]
+          [[ "$VITE_CLERK_PUBLISHABLE_KEY" =~ ^pk_(test|live)_[a-zA-Z0-9_-]+$ ]]
+          umask 077
+          work_dir=$(mktemp -d)
+          trap 'rm -f "$work_dir/key" "$work_dir/known_hosts"; rmdir "$work_dir"' EXIT
+          printf '%s\n' "$EC2_SSH_KEY" > "$work_dir/key"
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > "$work_dir/known_hosts"
+          ssh_cmd=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$work_dir/known_hosts" -o IdentitiesOnly=yes -i "$work_dir/key" -- "ubuntu@$EC2_HOST")
+          "${ssh_cmd[@]}" "cd /home/ubuntu/DocMind-AI && git fetch origin main && git merge --ff-only $GITHUB_SHA"
+          python3 -c 'import os; names=("GROQ_API_KEY","ADMIN_API_KEY","DOCMIND_DOMAIN","CLERK_ISSUER","VITE_CLERK_PUBLISHABLE_KEY"); values={name:os.environ[name] for name in names}; assert all("\n" not in value and "\r" not in value for value in values.values()); print("\n".join(name+"="+chr(39)+value.replace(chr(39),chr(92)+chr(39))+chr(39) for name,value in values.items()))' |
+            "${ssh_cmd[@]}" 'umask 077 && cd /home/ubuntu/DocMind-AI && config=$(mktemp .docmind-deploy.XXXXXX) && trap "rm -f -- \"$config\"" EXIT && cat > "$config" && bash scripts/deploy-ec2.sh "$config"'

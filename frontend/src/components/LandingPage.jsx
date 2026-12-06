@@ -15,7 +15,7 @@ import { useDictation } from '../hooks/useDictation'
 const DEMO_RESPONSES = [
   {
     keywords: ['how', 'work', 'what', 'docmind', 'tell me', 'explain', 'about'],
-    answer: `**DocMind AI** is a PDF reasoning workspace — you upload any document and have a real conversation with it.
+    answer: `**DocMind** is a PDF reasoning workspace — you upload any document and have a real conversation with it.
 
 Here's how it works:
 
@@ -85,7 +85,7 @@ If your PDF doesn't contain the answer, DocMind will tell you that rather than m
   },
   {
     keywords: ['free', 'cost', 'price', 'plan', 'paid', 'subscription'],
-    answer: `DocMind AI is **free to use** — just create an account and start uploading documents.
+    answer: `DocMind is **free to use** — just create an account and start uploading documents.
 
 The system runs on the **Groq API** for ultra-fast LLM inference (typically sub-second token generation). You can optionally bring your own Groq API key for higher rate limits.
 
@@ -116,7 +116,7 @@ Responses stream in real-time so you're not waiting for the full answer to gener
   },
 ]
 
-const FALLBACK_RESPONSE = `That's a great question! I can tell you about **how DocMind AI works**, including:
+const FALLBACK_RESPONSE = `That's a great question! I can tell you about **how DocMind works**, including:
 
 - 📄 **Uploading PDFs** and how documents are indexed
 - 💬 **Chat mode** — asking questions grounded in your document
@@ -339,8 +339,8 @@ export default function LandingPage() {
       <aside className={`lp-sidebar${sidebarOpen ? ' lp-sidebar--open' : ''}`}>
         <div className="lp-sidebar-header">
           <div className="lp-sidebar-brand">
-            <img src="/logo.svg" alt="DocMind AI" className="lp-sidebar-logo" />
-            <span className="lp-sidebar-brandname">DocMind AI</span>
+            <img src="/logo.svg" alt="DocMind" className="lp-sidebar-logo" />
+            <span className="lp-sidebar-brandname">DocMind</span>
           </div>
           <button
             type="button"
@@ -409,7 +409,7 @@ export default function LandingPage() {
 
             <button type="button" className="lp-model-pill" onClick={focusComposer}>
               <img src="/logo.svg" alt="" className="lp-model-pill-logo" />
-              <span>DocMind AI</span>
+              <span>DocMind</span>
               <ChevronDown size={13} />
             </button>
           </div>
@@ -603,7 +603,7 @@ export default function LandingPage() {
 
         {/* Footer */}
         <footer className="lp-footer">
-          DocMind AI — answers grounded in your documents, never from general knowledge.
+          DocMind — answers grounded in your documents, never from general knowledge.
         </footer>
       </div>
     </div>

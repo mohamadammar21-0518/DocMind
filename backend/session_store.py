@@ -1,5 +1,5 @@
 """
-session_store.py — Persistent session storage for DocMind AI.
+session_store.py — Persistent session storage for DocMind.
 
 Wraps SQLAlchemy to store session records in SQLite (local dev) or
 PostgreSQL (production) based on the DATABASE_URL environment variable.
@@ -22,6 +22,7 @@ from sqlalchemy import (
     Index,
     delete,
     select,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Session as DBSession, sessionmaker
 
@@ -110,7 +111,7 @@ class SessionStore:
             Base.metadata.create_all(self._engine)
         except Exception as exc:
             raise StorageUnavailableError(
-                f"Could not connect to session database at '{db_url}': {exc}"
+                "Could not connect to session database"
             ) from exc
 
         self._Session = sessionmaker(bind=self._engine, expire_on_commit=False)
@@ -118,6 +119,10 @@ class SessionStore:
     # ------------------------------------------------------------------
     # Public interface
     # ------------------------------------------------------------------
+
+    def check_connection(self) -> None:
+        with self._engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
 
     def save(self, session_id: str, record: dict[str, Any]) -> None:
         """

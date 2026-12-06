@@ -1,7 +1,7 @@
 @echo off
 REM ============================================================
 REM  deploy-backend.bat
-REM  Builds and deploys the DocMind AI backend to Cloud Run
+REM  Builds and deploys the DocMind backend to Cloud Run
 REM  Usage: scripts\deploy-backend.bat
 REM ============================================================
 

@@ -1,4 +1,6 @@
-# 🧠 DocMind AI
+# 🧠 DocMind
+
+> Current EC2 deployment and configuration are in [CICD_SETUP.md](CICD_SETUP.md). The legacy direct-port commands below predate the HTTPS Compose deployment.
 
 <div align="center">
   
@@ -28,7 +30,7 @@
 
 ## 📋 Overview
 
-DocMind AI is a full-stack Retrieval-Augmented Generation (RAG) application that allows users to interact with PDF documents using natural language. Built with **Groq Llama 3**, **LangChain**, and **ChromaDB**, deployed on AWS EC2 using Docker containers.
+DocMind is a full-stack Retrieval-Augmented Generation (RAG) application that allows users to interact with PDF documents using natural language. Built with **Groq Llama 3**, **LangChain**, and **ChromaDB**, deployed on AWS EC2 using Docker containers.
 
 ### ✨ Key Features
 

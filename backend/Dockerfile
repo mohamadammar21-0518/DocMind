@@ -7,7 +7,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python deps first (cached layer)
+# EC2 uses CPU inference. Install the CPU wheel before resolving application dependencies.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch
+
+# Install application dependencies in a separate cached layer.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

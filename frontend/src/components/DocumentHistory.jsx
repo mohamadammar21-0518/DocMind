@@ -5,9 +5,9 @@ import { accordion, staggerContainer, staggerItem } from '../motion'
 
 const MAX_HISTORY = 10
 
-export function saveToHistory(pdfNames, numPages, numChunks) {
+export function saveToHistory(userId, pdfNames, numPages, numChunks) {
   try {
-    const history = getHistory()
+    const history = getHistory(userId)
     const entry = {
       id       : Date.now(),
       pdfNames,
@@ -17,36 +17,36 @@ export function saveToHistory(pdfNames, numPages, numChunks) {
       time     : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     }
     const updated = [entry, ...history.filter(h => h.pdfNames.join() !== pdfNames.join())].slice(0, MAX_HISTORY)
-    localStorage.setItem('docmind_history', JSON.stringify(updated))
+    localStorage.setItem('docmind_history:' + userId, JSON.stringify(updated))
     window.dispatchEvent(new CustomEvent('docmind_history_updated'))
   } catch {}
 }
 
-export function getHistory() {
+export function getHistory(userId) {
   try {
-    return JSON.parse(localStorage.getItem('docmind_history') || '[]')
+    return JSON.parse(localStorage.getItem('docmind_history:' + userId) || '[]')
   } catch { return [] }
 }
 
-export function clearHistory() {
-  localStorage.removeItem('docmind_history')
+export function clearHistory(userId) {
+  localStorage.removeItem('docmind_history:' + userId)
   window.dispatchEvent(new CustomEvent('docmind_history_updated'))
 }
 
-export default function DocumentHistory() {
-  const [history, setHistory] = useState(getHistory())
+export default function DocumentHistory({ userId }) {
+  const [history, setHistory] = useState(() => getHistory(userId))
   const [open,    setOpen]    = useState(false)
 
   useEffect(() => {
-    const refresh = () => setHistory(getHistory())
+    const refresh = () => setHistory(getHistory(userId))
     window.addEventListener('docmind_history_updated', refresh)
     return () => window.removeEventListener('docmind_history_updated', refresh)
-  }, [])
+  }, [userId])
 
   const remove = (e, id) => {
     e.stopPropagation()
     const updated = history.filter(h => h.id !== id)
-    localStorage.setItem('docmind_history', JSON.stringify(updated))
+    localStorage.setItem('docmind_history:' + userId, JSON.stringify(updated))
     setHistory(updated)
   }
 
@@ -131,7 +131,7 @@ export default function DocumentHistory() {
               </motion.div>
             ))}
             <button
-              onClick={() => { clearHistory(); setHistory([]) }}
+              onClick={() => { clearHistory(userId); setHistory([]) }}
               className="btn-subtle"
               style={{
                 width: '100%',

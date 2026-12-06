@@ -1,5 +1,7 @@
 # Environment
 .env
+.env.*
+!.env.example
 venv/
 __pycache__/
 *.pyc
@@ -22,3 +24,12 @@ Thumbs.db
 
 # Local dev scripts
 backend/inspect_chroma.py
+
+# Local credentials and session data
+*.pem
+*.key
+*.db
+*.db-shm
+*.db-wal
+.docmind-deploy.*
+.hypothesis/

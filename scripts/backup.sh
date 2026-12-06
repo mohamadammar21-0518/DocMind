@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# backup.sh - Automated backup script for DocMind AI
+# backup.sh - Automated backup script for DocMind
 # Run daily via cron: 0 3 * * * /home/ubuntu/scripts/backup.sh
 
 set -e

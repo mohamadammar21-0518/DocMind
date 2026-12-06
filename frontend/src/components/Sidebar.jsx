@@ -1,84 +1,104 @@
-﻿import { useState, useCallback } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDropzone } from 'react-dropzone'
 import toast from 'react-hot-toast'
-import { Bot, Settings, Upload, FileText, Zap, CheckCircle, ChevronDown, X, Trash2, File, Database, HelpCircle, Server } from 'lucide-react'
+import { Bot, Settings, Upload, FileText, CheckCircle, ChevronDown, X, Trash2, File, Database, HelpCircle, Server } from 'lucide-react'
 import { uploadPDFs, clearSession } from '../api'
 import DocumentHistory, { saveToHistory } from './DocumentHistory'
-import Spinner from './Spinner'
-import { staggerContainer, staggerItem, fadeUp, uploadSuccess, accordion } from '../motion'
+import { accordion } from '../motion'
 
 const MODELS = [
   { label: 'GPT-OSS 20B (Fast)',          desc: 'Best for quick answers',       color: 'var(--success)' },
   { label: 'GPT-OSS 120B (Best Quality)', desc: 'Highest quality reasoning',    color: 'var(--accent)' },
-  { label: 'Gemma 2 9B',                  desc: 'Lightweight & efficient',      color: 'var(--cyan)' },
 ]
 
-const STEPS = ['Reading PDF...', 'Chunking text...', 'Building index...', 'Finalizing...']
+const MAX_FILES = 10
+const MAX_PDF_BYTES = 15 * 1024 * 1024
 
-export default function Sidebar({ session, onUploaded, selectedModel, onModelChange }) {
+export default function Sidebar({ userId, session, onUploaded, selectedModel, onModelChange, uploadControlRef, onClose }) {
   const [chunkSize,    setChunkSize]    = useState(1000)
   const [chunkOverlap, setChunkOverlap] = useState(200)
   const [files,        setFiles]        = useState([])
   const [loading,      setLoading]      = useState(false)
-  const [loadingStep,  setLoadingStep]  = useState('')
-  const [loadingIdx,   setLoadingIdx]   = useState(0)
+  const [clearing, setClearing] = useState(false)
+  const [progress, setProgress] = useState(null)
+  const [indexing, setIndexing] = useState(false)
+  const [error, setError] = useState('')
+  const busy = loading || clearing
   const [showSettings, setShowSettings] = useState(false)
 
   // Use controlled model from parent; fall back to local state if props not provided
   const model    = selectedModel ?? MODELS[0].label
   const setModel = onModelChange ?? (() => {})
 
-  const onDrop = useCallback(accepted => setFiles(prev => [...prev, ...accepted]), [])
-  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
-    onDrop, accept: { 'application/pdf': ['.pdf'] }, multiple: true, noClick: true,
+  const { getRootProps, getInputProps, rootRef, isDragActive } = useDropzone({
+    accept: { 'application/pdf': ['.pdf'] },
+    disabled: busy,
+    maxSize: MAX_PDF_BYTES,
+    multiple: true,
+    onDrop(accepted, rejected) {
+      const remaining = MAX_FILES - files.length
+      setFiles(current => [...current, ...accepted].slice(0, MAX_FILES))
+      const problems = rejected.map(({ file, errors }) =>
+        errors.some(item => item.code === 'file-too-large')
+          ? `${file.name} exceeds 15 MB.`
+          : `${file.name} must be a PDF.`
+      )
+      if (accepted.length > remaining) problems.push('Select up to 10 PDFs.')
+      setError(problems.join(' '))
+    },
   })
 
-  const handleUpload = async () => {
-    if (!files.length) {
-      open()
-      return
-    }
+  async function handleUpload() {
+    if (busy || !files.length) return
     setLoading(true)
-    setLoadingStep(STEPS[0])
-    setLoadingIdx(0)
-    const fd = new FormData()
-    files.forEach(f => fd.append('files', f))
-    fd.append('groq_api_key', '')
-    fd.append('model_label', model)
-    fd.append('chunk_size', chunkSize)
-    fd.append('chunk_overlap', chunkOverlap)
-
-    let stepIdx = 0
-    const stepTimer = setInterval(() => {
-      stepIdx = Math.min(stepIdx + 1, STEPS.length - 1)
-      setLoadingStep(STEPS[stepIdx])
-      setLoadingIdx(stepIdx)
-    }, 3000)
+    setProgress(null)
+    setIndexing(false)
+    setError('')
+    const form = new FormData()
+    files.forEach(file => form.append('files', file))
+    form.append('model_label', model)
+    form.append('chunk_size', chunkSize)
+    form.append('chunk_overlap', chunkOverlap)
 
     try {
-      const res = await uploadPDFs(fd)
-      clearInterval(stepTimer)
-      setLoadingStep('Done!')
-      setLoadingIdx(STEPS.length)
-      toast.success(res.data.message)
-      saveToHistory(res.data.pdf_names, res.data.num_pages, res.data.num_chunks)
+      const { data } = await uploadPDFs(form, event => {
+        if (!event.total) return
+        setProgress(Math.floor(event.loaded / event.total * 100))
+        if (event.loaded >= event.total) setIndexing(true)
+      })
+      saveToHistory(userId, data.pdf_names, data.num_pages, data.num_chunks)
       setFiles([])
-      onUploaded()
-    } catch (e) {
-      clearInterval(stepTimer)
-      toast.error(e.response?.data?.detail || 'Upload failed', { duration: e.response?.status === 413 ? 6000 : 4000 })
+      onUploaded(data)
+      toast.success('PDFs indexed. You can now ask questions.')
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      const message = requestError.code === 'ECONNABORTED'
+        ? 'The request timed out. Check your connection and try again.'
+        : typeof detail === 'string'
+          ? detail
+          : requestError.response?.status === 413
+            ? 'The upload exceeds the server limit. Try fewer or smaller PDFs.'
+            : 'Could not upload your PDFs. Try again.'
+      setError(message)
+    } finally {
+      setLoading(false)
     }
-    finally { setLoading(false); setLoadingStep(''); setLoadingIdx(0) }
   }
 
-  const handleClear = async () => {
-    await clearSession()
-    toast.success('Session cleared')
-    onUploaded()
+  async function handleClear() {
+    if (busy) return
+    setClearing(true)
+    try {
+      await clearSession()
+      toast.success('Session cleared')
+      onUploaded(null)
+    } catch {
+      toast.error('Could not clear the session. Please try again.')
+    } finally {
+      setClearing(false)
+    }
   }
-
-  const removeFile = (idx) => setFiles(files.filter((_, j) => j !== idx))
 
   return (
     <div className="sidebar-shell">
@@ -86,23 +106,73 @@ export default function Sidebar({ session, onUploaded, selectedModel, onModelCha
       {/* Header / Brand */}
       <div className="sidebar-brand">
         <motion.img
-          src="/logo.svg" alt="DocMind AI"
+          src="/logo.svg" alt="DocMind"
           whileHover={{ rotate: 8, scale: 1.08 }}
           style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 6 }}
         />
         <div>
           <div className="gradient-text" style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '0.9rem', letterSpacing: '-0.3px', lineHeight: 1.2 }}>
-            DocMind AI
-          </div>
-          <div style={{ fontSize: '0.62rem', color: 'var(--text-tertiary)', letterSpacing: 0.8, textTransform: 'uppercase', fontWeight: 600 }}>
-            Intelligence Engine
+            DocMind
           </div>
         </div>
+        {onClose && (
+          <button type="button" className="icon-btn sidebar-close" onClick={onClose} aria-label="Close document sidebar">
+            <X size={18} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {/* Main sidebar contents */}
       <div className="sidebar-content">
-        
+
+        <section className="sidebar-section" aria-label="Document upload">
+          <SectionLabel icon={Upload}>Upload PDFs</SectionLabel>
+          <div {...getRootProps({
+            role: 'button',
+            'aria-label': 'Choose PDF files',
+            ref: element => {
+              rootRef.current = element
+              uploadControlRef.current = element
+            },
+            'aria-disabled': busy,
+            className: `dropzone sidebar-upload pdf-dropzone${isDragActive ? ' dropzone-active' : ''}`,
+          })}>
+            <input {...getInputProps()} />
+            <Upload size={22} aria-hidden="true" />
+            <strong>{isDragActive ? 'Drop PDFs here' : 'Choose PDF files'}</strong>
+            <span>Drag and drop up to 10 PDFs, 15 MB each.</span>
+          </div>
+
+          {files.length > 0 && (
+            <ul className="pdf-upload-files" aria-label="Selected PDFs">
+              {files.map((file, index) => (
+                <li key={`${file.name}-${index}`}>
+                  <File size={14} aria-hidden="true" />
+                  <span title={file.name}>{file.name}</span>
+                  <button type="button" disabled={busy} aria-label={`Remove ${file.name}`}
+                    onClick={() => setFiles(current => current.filter((_, i) => i !== index))}>
+                    <X size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {files.length > 0 && (
+            <button type="button" className="btn-primary pdf-upload-submit" onClick={handleUpload} disabled={busy}>
+              {indexing && loading ? 'Indexing…' : loading ? 'Uploading…' : `Upload ${files.length} ${files.length === 1 ? 'PDF' : 'PDFs'}`}
+            </button>
+          )}
+
+          {loading && (
+            <div className="pdf-upload-status" role="status">
+              {indexing ? 'Extracting and indexing PDF text…' : progress === null ? 'Sending your PDFs…' : `Sending your PDFs… ${progress}%`}
+              {!indexing && progress !== null && <progress aria-label="Upload progress" value={progress} max={100} />}
+            </div>
+          )}
+          {error && <p className="pdf-upload-error" role="alert">{error}</p>}
+        </section>
+
         {/* Model Selection */}
         <div className="sidebar-section">
           <SectionLabel icon={Bot}>Model</SectionLabel>
@@ -184,134 +254,8 @@ export default function Sidebar({ session, onUploaded, selectedModel, onModelCha
           </AnimatePresence>
         </div>
 
-        {/* Drag & Drop Upload */}
-        <div className="sidebar-section">
-          <SectionLabel icon={Upload}>Upload PDF</SectionLabel>
-          <motion.div
-            {...getRootProps()}
-            onClick={open}
-            className={`dropzone sidebar-upload ${isDragActive ? 'dropzone-active' : ''}`}
-            whileHover={{ borderColor: 'var(--border-accent)', y: -1 }}
-            animate={isDragActive ? { scale: 1.01, borderColor: 'var(--accent)' } : {}}
-            style={{ padding: '1.2rem 1rem' }}
-          >
-            <input {...getInputProps()} />
-            <motion.div animate={isDragActive ? { scale: 1.1, y: -2 } : { scale: 1, y: 0 }} style={{ marginBottom: '0.4rem' }}>
-              <Upload size={22} color={isDragActive ? 'var(--accent)' : 'var(--text-secondary)'} />
-            </motion.div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-primary)', fontWeight: 600 }}>
-              {isDragActive ? 'Drop your PDFs here' : 'Drag & drop PDFs'}
-            </div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-tertiary)', marginTop: '0.1rem' }}>or click to browse</div>
-          </motion.div>
-
-          <button
-            type="button"
-            onClick={open}
-            className="btn-subtle"
-            style={{
-              width: '100%',
-              marginTop: '0.45rem',
-              padding: '0.48rem 0.7rem',
-              fontSize: '0.74rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.35rem',
-            }}
-          >
-            <Upload size={13} /> Browse PDF files
-          </button>
-
-          {/* Pending files */}
-          <AnimatePresence>
-            {files.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', marginTop: '0.4rem' }}>
-                {files.map((f, i) => {
-                  const sizeMB = (f.size / 1024 / 1024).toFixed(1)
-                  const tooLarge = f.size > 15 * 1024 * 1024
-                  return (
-                    <motion.div
-                      key={f.name + i}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: 10, height: 0 }}
-                      className="sidebar-file"
-                      style={{
-                        background: tooLarge ? 'var(--danger-muted)' : 'var(--bg-glass)',
-                        border: `1px solid ${tooLarge ? 'rgba(248, 113, 113, 0.2)' : 'var(--border)'}`,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0, flex: 1 }}>
-                        <File size={12} style={{ color: tooLarge ? 'var(--danger)' : 'var(--accent)', flexShrink: 0 }} />
-                        <span style={{ fontSize: '0.74rem', color: tooLarge ? 'var(--danger)' : 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {f.name}
-                        </span>
-                        <span style={{ fontSize: '0.66rem', color: 'var(--text-tertiary)', flexShrink: 0 }}>({sizeMB}MB)</span>
-                        {tooLarge && <span className="badge badge-danger" style={{ fontSize: '0.58rem', padding: '0.05rem 0.3rem' }}>Max 15MB</span>}
-                      </div>
-                      <button
-                        onClick={() => removeFile(i)}
-                        style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', flexShrink: 0, padding: 0 }}
-                      >
-                        <X size={12} />
-                      </button>
-                    </motion.div>
-                  )
-                })}
-              </div>
-            )}
-          </AnimatePresence>
-
-          {/* Action Trigger button */}
-          <motion.button
-            onClick={handleUpload}
-            disabled={loading}
-            whileHover={!loading ? { scale: 1.01 } : {}}
-            whileTap={!loading ? { scale: 0.98 } : {}}
-            className="btn-primary"
-            style={{ width: '100%', marginTop: '0.6rem', padding: '0.6rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
-          >
-            {loading ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <span style={{ width: '12px', height: '12px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', animation: 'spin 0.8s linear infinite', display: 'inline-block' }} />
-                <span>{loadingStep}</span>
-              </div>
-            ) : (
-              <>{files.length ? <><Zap size={14} /> Process Document</> : <><Upload size={14} /> Choose PDF files</>}</>
-            )}
-          </motion.button>
-
-          {/* Progress Indicator */}
-          <AnimatePresence>
-            {loading && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                style={{ marginTop: '0.5rem' }}
-              >
-                <div style={{ display: 'flex', gap: '0.2rem', alignItems: 'center' }}>
-                  {STEPS.map((step, idx) => (
-                    <div
-                      key={step}
-                      style={{
-                        flex: 1, height: 2, borderRadius: 1,
-                        background: idx < loadingIdx ? 'var(--accent)' : idx === loadingIdx ? 'var(--accent)' : 'var(--border)',
-                        opacity: idx <= loadingIdx ? 1 : 0.3,
-                        boxShadow: idx === loadingIdx ? '0 0 6px var(--accent)' : 'none',
-                        transition: 'all 0.3s',
-                      }}
-                    />
-                  ))}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
         {/* Recent PDFs */}
-        <DocumentHistory />
+        <DocumentHistory userId={userId} />
 
         {/* Current document */}
         <AnimatePresence>
@@ -339,6 +283,7 @@ export default function Sidebar({ session, onUploaded, selectedModel, onModelCha
 
               <button
                 onClick={handleClear}
+            disabled={busy}
                 className="btn-danger"
                 style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', padding: '0.45rem', fontSize: '0.74rem' }}
               >

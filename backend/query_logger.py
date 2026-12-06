@@ -1,5 +1,5 @@
 """
-query_logger.py — Append-only JSONL query observability log for DocMind AI.
+query_logger.py — Append-only JSONL query observability log for DocMind.
 
 Each processed query results in one QueryLogRecord being appended to a
 durable JSONL file (one JSON object per line).  The log path defaults to
@@ -9,6 +9,7 @@ durable JSONL file (one JSON object per line).  The log path defaults to
 from __future__ import annotations
 
 import dataclasses
+from collections import deque
 import json
 import logging
 import os
@@ -127,10 +128,7 @@ class QueryLogger:
 
             with self._lock:
                 with open(self._path, "r", encoding="utf-8") as fh:
-                    lines = fh.readlines()
-
-            # Take the last n non-empty lines
-            recent_lines = [l.strip() for l in lines if l.strip()][-n:]
+                    recent_lines = deque((line for line in fh if line.strip()), maxlen=n)
 
             records: list[dict[str, Any]] = []
             for line in recent_lines:

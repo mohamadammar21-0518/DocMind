@@ -35,7 +35,7 @@ export default function SectionHeader({ label, title, description, icon }) {
         style={{
           fontSize: 'clamp(1.4rem, 3vw, 1.8rem)',
           fontWeight: 700,
-          fontFamily: "'Space Grotesk', sans-serif",
+          fontFamily: 'var(--font-display)',
           marginBottom: '0.5rem',
           color: 'var(--text-primary)',
         }}

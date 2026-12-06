@@ -1,5 +1,5 @@
 """
-rate_limiter.py — Per-IP sliding-window rate limiting middleware for DocMind AI.
+rate_limiter.py — Per-IP sliding-window rate limiting middleware for DocMind.
 
 Uses an in-memory sliding window with a collections.deque of timestamps per IP.
 No external dependencies (no Redis).  All counter operations are wrapped in
@@ -25,21 +25,8 @@ logger = logging.getLogger(__name__)
 
 
 def extract_client_ip(request: Request) -> str:
-    """
-    Return the client IP address for rate-limit tracking.
-
-    Uses the leftmost token in the ``X-Forwarded-For`` header when present
-    (Cloud Run load balancer sets this header).  Falls back to the direct
-    connection IP otherwise.
-    """
-    forwarded_for = request.headers.get("X-Forwarded-For")
-    if forwarded_for:
-        # Take the leftmost (original client) IP, strip whitespace
-        return forwarded_for.split(",")[0].strip()
-    # Direct connection fallback
-    if request.client:
-        return request.client.host
-    return "unknown"
+    """Use the peer address resolved by the ASGI server's trusted proxy rules."""
+    return request.client.host if request.client else "unknown"
 
 
 # ── Sliding-window limiter ────────────────────────────────────────────────────
@@ -60,6 +47,7 @@ class SlidingWindowRateLimiter:
         self.window_seconds = window_seconds
         # ip -> deque of float timestamps (epoch seconds)
         self._windows: dict[str, deque] = defaultdict(deque)
+        self._next_cleanup = 0.0
 
     def check(self, ip: str) -> tuple[bool, int]:
         """
@@ -73,8 +61,15 @@ class SlidingWindowRateLimiter:
         request is allowed and a warning is logged.
         """
         try:
-            now = time.time()
+            now = time.monotonic()
             window_start = now - self.window_seconds
+            if now >= self._next_cleanup:
+                self._windows = defaultdict(deque, {
+                    client: window
+                    for client, window in self._windows.items()
+                    if window and window[-1] >= window_start
+                })
+                self._next_cleanup = now + self.window_seconds
             dq = self._windows[ip]
 
             # Evict timestamps that have fallen outside the window
@@ -131,18 +126,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
+        path = request.url.path
+        if request.method != "POST":
+            return await call_next(request)
+        if path == "/upload":
+            limiter = self._upload_limiter
+        elif path in ("/chat", "/chat/stream", "/summarize", "/study-notes", "/suggest-questions", "/evaluate"):
+            limiter = self._chat_limiter
+        else:
+            return await call_next(request)
+
         try:
-            path = request.url.path
-
-            # Determine which limiter applies (if any)
-            if path == "/upload":
-                limiter = self._upload_limiter
-            elif path in ("/chat", "/chat/stream"):
-                limiter = self._chat_limiter
-            else:
-                # Not a rate-limited route — pass through immediately
-                return await call_next(request)
-
             ip = extract_client_ip(request)
             allowed, retry_after = limiter.check(ip)
 
