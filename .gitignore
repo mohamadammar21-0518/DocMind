@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+DEPLOYMENT_KEYS.txt
 venv/
 __pycache__/
 *.pyc
