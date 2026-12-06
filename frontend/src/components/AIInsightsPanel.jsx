@@ -5,11 +5,11 @@ import {
   ChevronRight, RefreshCw, Database, Zap, Brain, BookOpen, BarChart2,
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
+import { STARTER_QUESTIONS } from '../starterQuestions'
 import { getSummary } from '../api'
 
 export default function AIInsightsPanel({
-  session, chatHistory = [], onSuggestQuestions, onTabSwitch,
-  suggestedQuestions, loadingSug,
+  session, chatHistory = [], onUseQuestion, onTabSwitch,
 }) {
   const hasDoc = session?.loaded
   const [summary,        setSummary]        = useState('')
@@ -117,8 +117,8 @@ export default function AIInsightsPanel({
                   <span style={{ color: 'var(--success)', fontWeight: 600 }}>Hybrid (Vector + BM25)</span>
                 </div>
                 <div className="icard-kv">
-                  <span>LLM Reranking</span>
-                  <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Active</span>
+                  <span>Passage Ranking</span>
+                  <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Reciprocal rank fusion</span>
                 </div>
                 <div className="icard-kv">
                   <span>Session Store</span>
@@ -222,44 +222,19 @@ export default function AIInsightsPanel({
             <div className="icard-label">
               <HelpCircle size={12} /> Suggested Questions
             </div>
-            {suggestedQuestions?.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.55rem' }}>
-                {suggestedQuestions.map((q, i) => (
-                  <button
-                    key={i}
-                    onClick={() => {
-                      onTabSwitch('chat')
-                      setTimeout(() => window.dispatchEvent(new CustomEvent('docmind_send_message', { detail: q })), 50)
-                    }}
-                    className="btn-subtle"
-                    style={{ textAlign: 'left', padding: '0.5rem 0.7rem', fontSize: '0.78rem', width: '100%' }}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div style={{ marginTop: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <p className="insights-empty-note">
-                  {hasDoc ? 'Generate AI-powered question suggestions from your document.' : 'Upload a document first.'}
-                </p>
-                {hasDoc && (
-                  <button
-                    onClick={onSuggestQuestions}
-                    disabled={loadingSug}
-                    className="btn-primary"
-                    style={{ padding: '0.5rem', fontSize: '0.78rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
-                  >
-                    {loadingSug ? (
-                      <>
-                        <span style={{ width: 11, height: 11, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.8s linear infinite', display: 'inline-block' }} />
-                        Generating...
-                      </>
-                    ) : '💡 Analyze & Suggest'}
-                  </button>
-                )}
-              </div>
-            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.55rem' }}>
+              {STARTER_QUESTIONS.map(question => (
+                <button
+                  key={question}
+                  type="button"
+                  onClick={() => onUseQuestion(question)}
+                  className="btn-subtle"
+                  style={{ textAlign: 'left', padding: '0.5rem 0.7rem', fontSize: '0.78rem', width: '100%' }}
+                >
+                  {question}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* ── Recent citations ───────────────────────────── */}

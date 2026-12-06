@@ -76,7 +76,6 @@ check_storage_health()
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 
 # Reranking model used as the LLM-as-judge for scoring chunk relevance.
-RERANK_MODEL    = "openai/gpt-oss-20b"
 
 
 # ── 0. Embeddings ─────────────────────────────────────────────────────────────
@@ -349,25 +348,21 @@ def build_hybrid_retriever(vectorstore, chunks, k=6):
     bm25_retriever = BM25Retriever.from_documents(chunks)
     bm25_retriever.k = k
 
-    class VectorRetriever:
-        def invoke(self, query):
-            return vectorstore.similarity_search(query, k=k)
-
     class HybridRetriever:
-        def __init__(self):
-            self.vectorstore = vectorstore
         def invoke(self, query):
-            bm25_docs   = bm25_retriever.invoke(query)
-            vector_docs = vectorstore.similarity_search(query, k=k)
-            # Merge and deduplicate
-            seen = set()
-            merged = []
-            for doc in bm25_docs + vector_docs:
-                key = doc.page_content[:80]
-                if key not in seen:
+            rankings = (vectorstore.similarity_search(query, k=k), bm25_retriever.invoke(query))
+            documents = {}
+            scores = {}
+            for ranking in rankings:
+                seen = set()
+                for rank, doc in enumerate(ranking, start=1):
+                    key = (doc.metadata.get("page"), doc.page_content)
+                    if key in seen:
+                        continue
                     seen.add(key)
-                    merged.append(doc)
-            return merged[:k*2]
+                    documents.setdefault(key, doc)
+                    scores[key] = scores.get(key, 0) + 1 / (60 + rank)
+            return [documents[key] for key in sorted(scores, key=scores.get, reverse=True)]
 
     print("[RAG] Hybrid retriever ready")
     return HybridRetriever()
@@ -526,7 +521,10 @@ def build_qa_chain(vectorstore, chunks, groq_api_key, model_name="openai/gpt-oss
     llm = None
     for model in fallback_models:
         try:
-            test_llm = ChatGroq(model_name=model, temperature=0, groq_api_key=groq_api_key)
+            test_llm = ChatGroq(
+                model_name=model, temperature=0, groq_api_key=groq_api_key,
+                reasoning_effort="low" if model == "openai/gpt-oss-20b" else None,
+            )
             llm = test_llm
             print(f"[RAG] Using model: {model}")
             break
@@ -535,17 +533,6 @@ def build_qa_chain(vectorstore, chunks, groq_api_key, model_name="openai/gpt-oss
 
     if llm is None:
         raise ValueError("All models failed. Check your Groq API key.")
-
-    # Dedicated lightweight model for reranking. Reranking is latency-sensitive
-    # and called on every turn, so it always uses the fast 8B model regardless
-    # of the answer-generation model the user picked. Falls back to the main
-    # llm on any init error.
-    try:
-        rerank_llm = ChatGroq(
-            model_name=RERANK_MODEL, temperature=0, groq_api_key=groq_api_key
-        )
-    except Exception:
-        rerank_llm = llm
 
     hybrid_retriever = build_hybrid_retriever(vectorstore, chunks)
 
@@ -560,8 +547,7 @@ def build_qa_chain(vectorstore, chunks, groq_api_key, model_name="openai/gpt-oss
     ])
 
     def retrieve_context(question):
-        docs = hybrid_retriever.invoke(question)
-        return rerank_documents(question, docs, top_k=4, llm=rerank_llm)
+        return hybrid_retriever.invoke(question)[:4]
 
     answer_from_context = qa_prompt | llm | StrOutputParser()
     chain = (
@@ -573,7 +559,7 @@ def build_qa_chain(vectorstore, chunks, groq_api_key, model_name="openai/gpt-oss
         | answer_from_context
     )
 
-    print(f"[RAG] QA chain ready — model: {model_name} | Hybrid + LLM Reranking ON")
+    print(f"[RAG] QA chain ready — model: {model_name} | Hybrid retrieval")
     return {
         "chain"           : chain,
         "retrieve_context": retrieve_context,
@@ -581,41 +567,19 @@ def build_qa_chain(vectorstore, chunks, groq_api_key, model_name="openai/gpt-oss
         "retriever"       : hybrid_retriever,
         "vectorstore"     : vectorstore,
         "llm"             : llm,
-        "rerank_llm"      : rerank_llm,
         "chunks"          : chunks,
     }
 
 
 def _confidence_score(docs):
-    """
-    Map the top chunk's LLM-judge rerank score (0–10) to a 1–5 star rating.
+    """Convert a model-assigned reranking score when one is available."""
+    score = docs[0].metadata.get("rerank_score") if docs else None
+    if score is None:
+        return None
+    return max(1, min(5, int(score // 2) + 1))
 
-    Falls back to the old chunk-count heuristic only when no rerank scores are
-    present (e.g. the lightweight path with no LLM reranking), so confidence is
-    always meaningful, never fabricated.
-    """
-    if docs:
-        top = docs[0].metadata.get("rerank_score")
-        if top is not None:
-            if top >= 8: return 5
-            if top >= 6: return 4
-            if top >= 4: return 3
-            if top >= 2: return 2
-    # Fallback: chunk-count heuristic from the original implementation.
-    n = len(docs)
-    if n >= 4: return 5
-    if n == 3: return 4
-    if n == 2: return 3
-    if n == 1: return 2
-    return 1
 
-# ── 5. Ask ────────────────────────────────────────────────────────────────────
 def ask(chain_dict, question, chat_history):
-    import time
-    chain      = chain_dict["chain"]
-    retriever  = chain_dict["retriever"]
-    rerank_llm = chain_dict.get("rerank_llm")
-
     messages = []
     for msg in chat_history:
         if msg["role"] == "user":
@@ -623,21 +587,12 @@ def ask(chain_dict, question, chat_history):
         elif msg["role"] == "bot":
             messages.append(AIMessage(content=msg["content"]))
 
-    # Retry once on rate limit with a short wait
-    for attempt in range(2):
-        try:
-            answer = chain.invoke({"question": question, "chat_history": messages})
-            break
-        except Exception as e:
-            if "429" in str(e) and attempt == 0:
-                print("[RAG] Rate limit hit, waiting 10s...")
-                time.sleep(10)
-            else:
-                raise e
-
-    # Get sources with reranking (LLM-as-judge when available)
-    raw_docs  = retriever.invoke(question)
-    top_docs  = rerank_documents(question, raw_docs, top_k=4, llm=rerank_llm)
+    top_docs = chain_dict["retrieve_context"](question)
+    answer = chain_dict["answer_from_context"].invoke({
+        "question": question,
+        "chat_history": messages,
+        "context": "\n\n".join(doc.page_content for doc in top_docs),
+    })
     sources   = []
     for doc in top_docs:
         sources.append({
@@ -909,7 +864,7 @@ def evaluate_rag(chain_dict, test_questions: list) -> dict:
         metrics=list(metrics.values()),
         llm=LangchainLLMWrapper(chain_dict["llm"], bypass_n=True, bypass_temperature=True),
         embeddings=LangchainEmbeddingsWrapper(get_embeddings()[0]),
-        run_config=RunConfig(max_workers=1, max_retries=2, timeout=45),
+        run_config=RunConfig(max_workers=3, max_retries=1, timeout=25),
         show_progress=False,
     )
 

@@ -263,7 +263,7 @@ def chat_stream(req: ChatRequest, session_id: OwnedSession):
         elif msg.get("role") == "bot":
             messages.append(AIMessage(content=msg["content"]))
 
-    # Get sources first (LLM-judge reranked), with a real confidence score.
+    # Use the same retrieved passages for citations and answer generation.
     from rag_core import _confidence_score
     top_docs = qa_chain["retrieve_context"](req.question)
     context = "\n\n".join(doc.page_content for doc in top_docs)
@@ -281,7 +281,7 @@ def chat_stream(req: ChatRequest, session_id: OwnedSession):
 
     async def generate():
         try:
-            # Send sources (with scores) + confidence first
+            # Send sources first
             yield f"data: {json.dumps({'type': 'sources', 'sources': sources, 'confidence': confidence, 'fallback_embedding': is_fallback})}\n\n"
             # Stream the answer
             async for chunk in answer_from_context.astream({

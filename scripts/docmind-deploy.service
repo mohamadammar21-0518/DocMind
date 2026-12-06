@@ -1,0 +1,12 @@
+[Unit]
+Description=Deploy the tested DocMind release
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Environment=HOME=/home/ubuntu
+ExecStart=/usr/bin/bash /usr/local/lib/docmind/deploy-ec2.sh
+TimeoutStartSec=30min

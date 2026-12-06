@@ -1,0 +1,33 @@
+FROM oven/bun:1 AS frontend
+WORKDIR /build
+COPY frontend/package.json frontend/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY frontend/index.html frontend/vite.config.js ./
+COPY frontend/src ./src
+COPY frontend/public ./public
+ARG CLERK_CONFIG_HASH
+RUN --mount=type=secret,id=clerk_publishable_key,required=true \
+    printf "%s  /run/secrets/clerk_publishable_key\n" "$CLERK_CONFIG_HASH" | sha256sum -c - && \
+    VITE_CLERK_PUBLISHABLE_KEY="$(cat /run/secrets/clerk_publishable_key)" \
+    VITE_API_URL=/api bun node_modules/vite/bin/vite.js build --mode standalone
+
+FROM python:3.11-slim AS app
+WORKDIR /app/backend
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && \
+    rm -rf /var/lib/apt/lists/*
+COPY backend/requirements.txt ./
+RUN sed -E '/^(sentence-transformers|langchain-huggingface)/d' requirements.txt > /tmp/requirements-ec2.txt && \
+    pip install --no-cache-dir -r /tmp/requirements-ec2.txt && rm /tmp/requirements-ec2.txt
+COPY backend/*.py ./
+COPY --from=frontend /build/dist /app/frontend/dist
+ENV USE_LOCAL_MODELS=false PYTHONUNBUFFERED=1
+EXPOSE 8080
+CMD ["python", "-m", "uvicorn", "local:app", "--host", "0.0.0.0", "--port", "8080"]
+
+FROM app AS test
+COPY backend/tests ./tests
+RUN pip install --no-cache-dir pytest==8.3.0 hypothesis==6.115.0
+ENV PYTHONPATH=/app/backend RAGAS_DO_NOT_TRACK=true
+RUN python -m pytest -q --disable-warnings
+
+FROM app AS release

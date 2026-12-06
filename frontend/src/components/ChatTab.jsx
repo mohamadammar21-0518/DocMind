@@ -8,6 +8,7 @@ import {
   Mic, MicOff, Volume2, VolumeX, StopCircle,
   ChevronDown, Upload, Sparkles, FileText, User, Plus, List, Lightbulb, Target, BookOpen,
 } from 'lucide-react'
+import { STARTER_QUESTIONS } from '../starterQuestions'
 import { streamChat } from '../api'
 import { messageAppear } from '../motion'
 import { useDictation } from '../hooks/useDictation'
@@ -15,22 +16,15 @@ import { useSpeech }    from '../hooks/useSpeech'
 
 const DEFAULT_MODEL = 'GPT-OSS 20B (Fast)'
 
-const STARTER_PROMPTS = [
-  { text: 'Summarize the key points', Icon: List },
-  { text: 'Explain the main concepts simply', Icon: Lightbulb },
-  { text: 'What are the important takeaways?', Icon: Target },
-  { text: 'Create a study guide from this doc', Icon: BookOpen },
-]
+const STARTER_ICONS = [List, Lightbulb, Target, BookOpen]
 
 export default function ChatTab({
   session,
   chatHistory,
   setChatHistory,
-  suggestedQuestions,
-  onSuggest,
-  loadingSug,
   mobile = false,
   onOpenSidebar,
+  onChoosePdf,
   input,
   setInput,
 }) {
@@ -72,12 +66,6 @@ export default function ChatTab({
   useEffect(() => {
     scrollToBottom()
   }, [chatHistory, loading, scrollToBottom])
-
-  useEffect(() => {
-    const handleInsightsMsg = (e) => { if (e.detail) sendMessage(e.detail) }
-    window.addEventListener('docmind_send_message', handleInsightsMsg)
-    return () => window.removeEventListener('docmind_send_message', handleInsightsMsg)
-  }, [chatHistory, session])
 
   const handleScroll = () => {
     const el = scrollRef.current
@@ -131,7 +119,7 @@ export default function ChatTab({
             const u = [...prev]
             u[botMsgIndex] = {
               ...u[botMsgIndex], sources, streaming: false,
-              confidence: backendConfidence ?? Math.min(5, Math.max(1, sources.length + 1)),
+              confidence: backendConfidence,
             }
             return u
           })
@@ -185,9 +173,7 @@ export default function ChatTab({
     sendMessage(input)
   }
 
-  const displayPrompts = suggestedQuestions?.length > 0
-    ? suggestedQuestions.slice(0, 4).map(q => ({ text: q, Icon: Sparkles }))
-    : STARTER_PROMPTS
+
 
   return (
     <div className={`chat-tab${mobile ? ' chat-tab--mobile' : ''}`}>
@@ -222,16 +208,6 @@ export default function ChatTab({
               <StopCircle size={16} />
             </button>
           )}
-          <button
-            type="button"
-            onClick={onSuggest}
-            disabled={loadingSug || !session.loaded}
-            className="chat-header-btn"
-            title="Suggest questions"
-            aria-label="Suggest questions"
-          >
-            <HelpCircle size={16} />
-          </button>
           {hasMessages && (
             <>
               <button type="button" onClick={exportChat} className="chat-header-btn" title="Export chat" aria-label="Export chat">
@@ -270,7 +246,7 @@ export default function ChatTab({
                   : 'Upload a PDF or pick a starter question to use after uploading.'}
               </p>
               {!session.loaded && (
-                <button type="button" className="chat-upload-cta" onClick={onOpenSidebar}>
+                <button type="button" className="chat-upload-cta" onClick={onChoosePdf}>
                   <Upload size={16} aria-hidden="true" />
                   Upload a PDF to begin
                 </button>
@@ -278,26 +254,29 @@ export default function ChatTab({
             </div>
 
             <div className="chat-starters">
-              {displayPrompts.map(({ text, Icon }) => (
-                <motion.button
-                  key={text}
-                  type="button"
-                  className="chat-starter-card"
-                  whileTap={{ scale: 0.98 }}
-                  aria-pressed={!session.loaded ? input === text : undefined}
-                  onClick={() => {
-                    if (!session.loaded) {
-                      setInput(text)
-                      onOpenSidebar?.()
-                      return
-                    }
-                    sendMessage(text)
-                  }}
-                >
-                  <span className="chat-starter-icon" aria-hidden="true"><Icon size={18} /></span>
-                  <span className="chat-starter-text">{text}</span>
-                </motion.button>
-              ))}
+              {STARTER_QUESTIONS.map((text, index) => {
+                const Icon = STARTER_ICONS[index]
+                return (
+                  <motion.button
+                    key={text}
+                    type="button"
+                    className="chat-starter-card"
+                    whileTap={{ scale: 0.98 }}
+                    aria-pressed={!session.loaded ? input === text : undefined}
+                    onClick={() => {
+                      if (!session.loaded) {
+                        setInput(text)
+                        onOpenSidebar?.()
+                        return
+                      }
+                      sendMessage(text)
+                    }}
+                  >
+                    <span className="chat-starter-icon" aria-hidden="true"><Icon size={18} /></span>
+                    <span className="chat-starter-text">{text}</span>
+                  </motion.button>
+                )
+              })}
             </div>
 
           </>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { runEvaluation } from '../api'
 import { BarChart2, ShieldCheck, CheckCircle2, Award, Clipboard, Download, HelpCircle } from 'lucide-react'
@@ -10,27 +10,34 @@ const METRICS = [
 ]
 
 export default function EvaluationTab({ session }) {
-  const [questions, setQuestions] = useState('What is the main topic of this document?\nWhat are the key concepts explained?\nWhat conclusions does the document make?')
+  const [questions, setQuestions] = useState('What is the main topic of this document?')
   const [results,   setResults]   = useState(null)
   const [loading,   setLoading]   = useState(false)
 
+  const [error, setError] = useState(null)
+  const running = useRef(false)
+
   const run = async () => {
+    if (running.current) return
     if (!session.loaded) return toast.error('Upload a document first')
     const qs = questions.split('\n').map(q => q.trim()).filter(Boolean)
     if (!qs.length) return toast.error('Enter at least one question')
+    running.current = true
+    setResults(null)
+    setError(null)
     setLoading(true)
     try {
-      const res = await runEvaluation(qs)
-      if (res.data.error) {
-        setResults(null)
-        toast.error(res.data.error)
-        return
+      const { data } = await runEvaluation(qs)
+      if (data.error) {
+        setError(data.error)
+      } else {
+        setResults(data)
       }
-      setResults(res.data)
-    } catch (e) { 
-      toast.error(e.response?.data?.detail || 'Evaluation failed') 
-    } finally { 
-      setLoading(false) 
+    } catch (e) {
+      setError(e.response?.data?.detail || 'Evaluation failed. Please try again.')
+    } finally {
+      running.current = false
+      setLoading(false)
     }
   }
 
@@ -72,6 +79,9 @@ export default function EvaluationTab({ session }) {
             Run real-time automated diagnostic evaluations on your document search pipeline. DocMind tests retrieval accuracy using metrics defined by the <strong style={{ color: 'var(--accent)' }}>RAGAS framework</strong>.
           </p>
         </div>
+
+        {loading && <p role="status">Generating answers and scoring them with RAGAS…</p>}
+        {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
 
         {/* Diagnostic Metrics Row */}
         <div className="detail-grid" style={{ marginBottom: '1.5rem' }}>

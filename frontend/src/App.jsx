@@ -13,7 +13,7 @@ import SummaryTab from './components/SummaryTab'
 import StudyNotesTab from './components/StudyNotesTab'
 import EvaluationTab from './components/EvaluationTab'
 import AIInsightsPanel from './components/AIInsightsPanel'
-import { configureAuth, getSession, pingBackend, getSuggestedQuestions } from './api'
+import { configureAuth, getSession, pingBackend } from './api'
 import { pageTransition } from './motion'
 
 const TABS = [
@@ -77,8 +77,6 @@ function Workspace({ userId }) {
   })
   const [chatDraft, setChatDraft] = useState('')
   const uploadControlRef = useRef(null)
-  const [suggestedQuestions, setSuggestedQuestions] = useState([])
-  const [loadingSug,  setLoadingSug]  = useState(false)
   const [selectedModel, setSelectedModel] = useState('GPT-OSS 20B (Fast)')
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile())
   const [mobile,      setMobile]      = useState(isMobile())
@@ -97,18 +95,14 @@ function Workspace({ userId }) {
       const r = await getSession()
       if (requestedRevision !== revision.current) return
       setSession(r.data)
-      if (r.data.loaded) fetchSuggestions()
     } catch {}
   }
 
   const handleDocumentChange = data => {
     revision.current += 1
-    setLoadingSug(false)
     setSession(data ? { ...data, loaded: true } : { loaded: false, pdf_names: [], num_pages: 0, num_chunks: 0 })
     setChatHistory([])
-    setSuggestedQuestions([])
-    if (data) fetchSuggestions()
-    else setChatDraft('')
+    if (!data) setChatDraft('')
     if (mobile) setSidebarOpen(false)
   }
 
@@ -117,14 +111,9 @@ function Workspace({ userId }) {
     requestAnimationFrame(() => uploadControlRef.current?.focus())
   }
 
-  const fetchSuggestions = async () => {
-    const requestedRevision = revision.current
-    setLoadingSug(true)
-    try {
-      const r = await getSuggestedQuestions()
-      if (requestedRevision === revision.current) setSuggestedQuestions(r.data.questions)
-    } catch {}
-    finally { if (requestedRevision === revision.current) setLoadingSug(false) }
+  const choosePdf = () => {
+    setSidebarOpen(true)
+    uploadControlRef.current?.open()
   }
 
   useEffect(() => {
@@ -298,13 +287,11 @@ function Workspace({ userId }) {
                   session={session}
                   chatHistory={chatHistory}
                   setChatHistory={setChatHistory}
-                  suggestedQuestions={suggestedQuestions}
-                  onSuggest={fetchSuggestions}
-                  loadingSug={loadingSug}
                   mobile={mobile}
                   input={chatDraft}
                   setInput={setChatDraft}
                   onOpenSidebar={openDocumentUpload}
+                  onChoosePdf={choosePdf}
                 />
               )}
               {activeTab === 'summary'  && <SummaryTab session={session} />}
@@ -314,10 +301,11 @@ function Workspace({ userId }) {
                 <AIInsightsPanel
                   session={session}
                   chatHistory={chatHistory}
-                  suggestedQuestions={suggestedQuestions}
-                  onSuggestQuestions={fetchSuggestions}
-                  loadingSug={loadingSug}
                   onTabSwitch={setActiveTab}
+                  onUseQuestion={question => {
+                    setChatDraft(question)
+                    setActiveTab('chat')
+                  }}
                 />
               )}
             </motion.div>

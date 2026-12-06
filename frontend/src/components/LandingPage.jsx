@@ -79,7 +79,6 @@ This is useful if you're using DocMind for professional or academic work and nee
 Every response includes:
 - **Page citations** — the exact page number the answer came from
 - **Source snippets** — the raw text used to generate the answer
-- **Confidence score** — how well the retrieved context matched your question
 
 If your PDF doesn't contain the answer, DocMind will tell you that rather than making something up. This is the core advantage of RAG over a standard chatbot.`,
   },

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useImperativeHandle, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDropzone } from 'react-dropzone'
 import toast from 'react-hot-toast'
@@ -31,7 +31,7 @@ export default function Sidebar({ userId, session, onUploaded, selectedModel, on
   const model    = selectedModel ?? MODELS[0].label
   const setModel = onModelChange ?? (() => {})
 
-  const { getRootProps, getInputProps, rootRef, isDragActive } = useDropzone({
+  const { getRootProps, getInputProps, rootRef, isDragActive, open } = useDropzone({
     accept: { 'application/pdf': ['.pdf'] },
     disabled: busy,
     maxSize: MAX_PDF_BYTES,
@@ -48,6 +48,11 @@ export default function Sidebar({ userId, session, onUploaded, selectedModel, on
       setError(problems.join(' '))
     },
   })
+
+  useImperativeHandle(uploadControlRef, () => ({
+    focus: () => rootRef.current?.focus(),
+    open: () => { if (!busy) open() },
+  }), [busy, open, rootRef])
 
   async function handleUpload() {
     if (busy || !files.length) return
@@ -130,10 +135,6 @@ export default function Sidebar({ userId, session, onUploaded, selectedModel, on
           <div {...getRootProps({
             role: 'button',
             'aria-label': 'Choose PDF files',
-            ref: element => {
-              rootRef.current = element
-              uploadControlRef.current = element
-            },
             'aria-disabled': busy,
             className: `dropzone sidebar-upload pdf-dropzone${isDragActive ? ' dropzone-active' : ''}`,
           })}>

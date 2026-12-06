@@ -1,0 +1,30 @@
+name: DocMind CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docmind-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the EC2 application and run backend tests
+        env:
+          CLERK_BUILD_KEY: pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA
+        run: |
+          clerk_hash=$(printf '%s' "$CLERK_BUILD_KEY" | sha256sum)
+          docker build --file Dockerfile.ec2 --target test \
+            --build-arg "CLERK_CONFIG_HASH=${clerk_hash%% *}" \
+            --secret id=clerk_publishable_key,env=CLERK_BUILD_KEY .

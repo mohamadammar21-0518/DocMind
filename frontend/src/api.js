@@ -83,7 +83,7 @@ export function streamChat(data, onToken, onSources, onDone, onError) {
 export const getSummary = () => api.post('/summarize')
 export const getStudyNotes = () => api.post('/study-notes')
 export const getSuggestedQuestions = () => api.post('/suggest-questions')
-export const runEvaluation = questions => api.post('/evaluate', { questions })
+export const runEvaluation = questions => api.post('/evaluate', { questions }, { timeout: 180000 })
 export const getSession = () => api.get('/session')
 export const clearSession = () => api.delete('/session')
 export const getModels = () => api.get('/models')
