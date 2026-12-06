@@ -20,7 +20,31 @@ export const pingBackend = () => api.get('/ping')
 
 export const uploadPDFs = (formData) => {
   formData.append('session_id', getSessionId())
-  return api.post('/upload', formData)
+  return api.post('/upload', formData, {
+    timeout: 120000, // 2 minutes for large PDFs
+    onUploadProgress: (progressEvent) => {
+      const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total)
+      // Can emit progress events if needed
+    }
+  }).catch(error => {
+    // Enhance error messages
+    if (error.code === 'ECONNREFUSED' || error.code === 'ERR_NETWORK') {
+      throw new Error('Cannot connect to backend server. Please check if the server is running.')
+    }
+    if (error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
+      throw new Error('Upload timed out. Your PDF may be too large (max 15MB).')
+    }
+    if (error.response?.status === 413) {
+      throw new Error('PDF file is too large. Maximum size is 15MB.')
+    }
+    if (error.response?.status === 400) {
+      throw new Error(error.response?.data?.detail || 'Invalid file format. Please upload a PDF.')
+    }
+    if (error.response?.status === 500) {
+      throw new Error('Server error while processing PDF. Please try again.')
+    }
+    throw error
+  })
 }
 
 export const sendChat = (data) =>

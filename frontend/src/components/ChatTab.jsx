@@ -202,21 +202,35 @@ export default function ChatTab({
 
     const invalid = picked.find(f => f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf'))
     if (invalid) {
-      toast.error('Please select PDF files only')
+      toast.error(`"${invalid.name}" is not a PDF file. Please select PDF files only.`)
       return
     }
 
     const tooLarge = picked.find(f => f.size > MAX_FILE_MB * 1024 * 1024)
     if (tooLarge) {
-      toast.error(`Each PDF must be under ${MAX_FILE_MB}MB`)
+      toast.error(`"${tooLarge.name}" is too large. Each PDF must be under ${MAX_FILE_MB}MB.`)
       return
     }
 
     setUploading(true)
     const toastId = toast.loading(
       picked.length === 1
-        ? `Processing "${picked[0].name}"…`
-        : `Processing ${picked.length} PDFs…`
+        ? (
+            <div>
+              <strong>Processing "{picked[0].name}"...</strong>
+              <div style={{fontSize: '0.85em', marginTop: '4px', opacity: 0.8}}>
+                Extracting text and creating embeddings
+              </div>
+            </div>
+          )
+        : (
+            <div>
+              <strong>Processing {picked.length} PDFs...</strong>
+              <div style={{fontSize: '0.85em', marginTop: '4px', opacity: 0.8}}>
+                This may take 10-30 seconds
+              </div>
+            </div>
+          )
     )
 
     const fd = new FormData()
@@ -228,11 +242,31 @@ export default function ChatTab({
 
     try {
       const res = await uploadPDFs(fd)
-      toast.success(res.data.message, { id: toastId })
+      toast.success(
+        <div>
+          <strong>✅ {res.data.message}</strong>
+          <div style={{fontSize: '0.85em', marginTop: '4px', opacity: 0.9}}>
+            {res.data.num_pages} pages · {res.data.num_chunks} chunks indexed
+          </div>
+          <div style={{fontSize: '0.8em', marginTop: '2px', opacity: 0.7}}>
+            You can now ask questions!
+          </div>
+        </div>,
+        { id: toastId, duration: 5000 }
+      )
       saveToHistory(res.data.pdf_names, res.data.num_pages, res.data.num_chunks)
       onUploaded?.()
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Upload failed', { id: toastId })
+      const errorMessage = err.response?.data?.detail || err.message || 'Upload failed'
+      toast.error(
+        <div>
+          <strong>❌ Upload Failed</strong>
+          <div style={{fontSize: '0.85em', marginTop: '4px'}}>
+            {errorMessage}
+          </div>
+        </div>,
+        { id: toastId, duration: 6000 }
+      )
     } finally {
       setUploading(false)
     }

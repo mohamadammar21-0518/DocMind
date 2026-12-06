@@ -3970,3 +3970,36 @@ textarea:focus-visible {
     font-size: 2rem;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   Z-Index Fixes for Overlapping Elements
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+/* Fix chat composer overlapping issue */
+.chat-composer-wrap {
+  z-index: 15 !important;
+}
+
+/* Ensure chat hero stays below composer */
+.chat-hero {
+  z-index: 1;
+  position: relative;
+}
+
+/* Chat stage container */
+.chat-stage {
+  z-index: 1;
+  position: relative;
+}
+
+/* Upload section should be above other content but below composer */
+.chat-upload-cta {
+  z-index: 5;
+  position: relative;
+}
+
+/* Starter cards */
+.chat-starters {
+  z-index: 2;
+  position: relative;
+}
