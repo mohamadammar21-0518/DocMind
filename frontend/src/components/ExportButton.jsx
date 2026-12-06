@@ -139,7 +139,7 @@ export default function ExportButton({ content, filename, label = 'Export Analys
       <title>${filename}</title>
       <style>
         body{font-family:Georgia,serif;max-width:800px;margin:2rem auto;line-height:1.7;color:#1a1a1a;font-size:14px}
-        h1{font-size:1.8rem;border-bottom:2px solid #7877ff;padding-bottom:.5rem;color:#1a1a1a;margin-top:1.5rem}
+        h1{font-size:1.8rem;border-bottom:2px solid #484848;padding-bottom:.5rem;color:#1a1a1a;margin-top:1.5rem}
         h2{font-size:1.3rem;color:#333;margin-top:1.5rem}
         h3{font-size:1.1rem;color:#555;margin-top:1rem}
         h4,h5,h6{font-size:1rem;color:#666;margin-top:0.8rem}
@@ -151,7 +151,7 @@ export default function ExportButton({ content, filename, label = 'Export Analys
         pre code{background:none;padding:0}
         ul,ol{padding-left:1.5rem}
         li{margin:.3rem 0}
-        a{color:#7877ff}
+        a{color:#484848}
         strong{font-weight:700}
         @media print{body{margin:1rem}}
       </style>
@@ -177,7 +177,7 @@ export default function ExportButton({ content, filename, label = 'Export Analys
           <>
             {/* Backdrop filter to capture dismiss click */}
             <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 99 }} />
-            
+
             <motion.div
               variants={notifPop}
               initial="hidden"

@@ -1,0 +1,15 @@
+{$DOCMIND_DOMAIN} {
+	encode gzip
+	handle_path /api/* {
+		request_body {
+			max_size 160MB
+		}
+		reverse_proxy backend:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

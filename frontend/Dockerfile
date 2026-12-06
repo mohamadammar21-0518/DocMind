@@ -1,17 +1,11 @@
-FROM nginx:alpine
+FROM oven/bun:1 AS build
+WORKDIR /app
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
+COPY . .
+ARG VITE_CLERK_PUBLISHABLE_KEY
+RUN test -n "$VITE_CLERK_PUBLISHABLE_KEY" && bun node_modules/vite/bin/vite.js build --mode production
 
-# Copy built frontend
-COPY dist/ /usr/share/nginx/html/
-
-# SPA routing — all paths → index.html
-RUN echo 'server { \
-  listen 8080; \
-  root /usr/share/nginx/html; \
-  index index.html; \
-  location / { try_files $uri $uri/ /index.html; } \
-  gzip on; \
-  gzip_types text/plain text/css application/json application/javascript text/xml; \
-}' > /etc/nginx/conf.d/default.conf
-
-EXPOSE 8080
-CMD ["nginx", "-g", "daemon off;"]
+FROM caddy:2-alpine
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/dist /srv

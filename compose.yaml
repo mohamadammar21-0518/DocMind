@@ -1,0 +1,42 @@
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:?required}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?required}
+      CLERK_ISSUER: ${CLERK_ISSUER:?required}
+      CLERK_AUTHORIZED_PARTIES: https://${DOCMIND_DOMAIN:?required}
+      DATABASE_URL: sqlite:////data/sessions.db
+      CHROMA_PERSIST_DIR: /data/chroma_db
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - backend-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ready', timeout=4).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:?required}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      DOCMIND_DOMAIN: ${DOCMIND_DOMAIN:?required}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+
+volumes:
+  backend-data:
+    name: backend-data
+  caddy-data:

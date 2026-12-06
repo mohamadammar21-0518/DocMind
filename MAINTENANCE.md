@@ -1,4 +1,6 @@
-# DocMind AI - Maintenance & Operations Guide
+# DocMind - Maintenance & Operations Guide
+
+> Current EC2 deployment and configuration are in [CICD_SETUP.md](CICD_SETUP.md). The legacy direct-port commands below predate the HTTPS Compose deployment.
 
 ## 📋 Table of Contents
 - [Database Management](#database-management)
@@ -223,7 +225,7 @@ Create `scripts/deploy.sh`:
 #!/bin/bash
 set -e
 
-echo "🚀 Deploying DocMind AI to EC2..."
+echo "🚀 Deploying DocMind to EC2..."
 
 # Variables
 EC2_HOST="3.26.155.209"
@@ -271,7 +273,7 @@ ssh -i "$KEY_FILE" "$EC2_USER@$EC2_HOST" << 'ENDSSH'
   echo "✅ Deployment complete!"
 ENDSSH
 
-echo "🎉 DocMind AI successfully deployed!"
+echo "🎉 DocMind successfully deployed!"
 ```
 
 **Usage:**

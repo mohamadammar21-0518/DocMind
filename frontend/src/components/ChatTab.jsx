@@ -6,22 +6,20 @@ import {
   ArrowUp, Copy, RefreshCw, Trash2, Download,
   Star, Bot, Info, HelpCircle,
   Mic, MicOff, Volume2, VolumeX, StopCircle,
-  ChevronDown, Upload, Sparkles, FileText, User, Plus, Loader2,
+  ChevronDown, Upload, Sparkles, FileText, User, Plus, List, Lightbulb, Target, BookOpen,
 } from 'lucide-react'
-import { streamChat, uploadPDFs } from '../api'
+import { streamChat } from '../api'
 import { messageAppear } from '../motion'
 import { useDictation } from '../hooks/useDictation'
 import { useSpeech }    from '../hooks/useSpeech'
-import { saveToHistory } from './DocumentHistory'
 
 const DEFAULT_MODEL = 'GPT-OSS 20B (Fast)'
-const MAX_FILE_MB = 15
 
 const STARTER_PROMPTS = [
-  { text: 'Summarize the key points', icon: '📝' },
-  { text: 'Explain the main concepts simply', icon: '💡' },
-  { text: 'What are the important takeaways?', icon: '🎯' },
-  { text: 'Create a study guide from this doc', icon: '🎓' },
+  { text: 'Summarize the key points', Icon: List },
+  { text: 'Explain the main concepts simply', Icon: Lightbulb },
+  { text: 'What are the important takeaways?', Icon: Target },
+  { text: 'Create a study guide from this doc', Icon: BookOpen },
 ]
 
 export default function ChatTab({
@@ -33,17 +31,22 @@ export default function ChatTab({
   loadingSug,
   mobile = false,
   onOpenSidebar,
-  onUploaded,
-  selectedModel = 'GPT-OSS 20B (Fast)',
+  input,
+  setInput,
 }) {
-  const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [uploading, setUploading] = useState(false)
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const bottomRef = useRef(null)
   const inputRef  = useRef(null)
   const scrollRef = useRef(null)
-  const fileInputRef = useRef(null)
+  const cancelStream = useRef(null)
+
+  useEffect(() => () => {
+    if (!cancelStream.current) return
+    cancelStream.current()
+    cancelStream.current = null
+    setChatHistory(history => history.map(message => message.streaming ? { ...message, streaming: false } : message))
+  }, [setChatHistory])
 
   const { listening, supported: micSupported, toggle: toggleMic, pause: pauseMic, resume: resumeMic } = useDictation()
   const { speaking, speakingId, supported: ttsSupported, speak, stop: stopSpeech } = useSpeech()
@@ -83,7 +86,11 @@ export default function ChatTab({
   }
 
   const sendMessage = async (question) => {
-    if (!question.trim()) return
+    if (!question.trim() || cancelStream.current) return
+    if (!session.loaded) {
+      onOpenSidebar?.()
+      return
+    }
     stopSpeech()
 
     const q    = question.trim()
@@ -91,20 +98,6 @@ export default function ChatTab({
     const newHistory = [...chatHistory, { role: 'user', content: q, time }]
     setChatHistory(newHistory)
     setInput('')
-
-    if (!session.loaded) {
-      setTimeout(() => {
-        setChatHistory([...newHistory, {
-          role: 'bot',
-          content: mobile
-            ? 'Please **upload a PDF** first — tap the menu (☰) or the upload button below to add your document.'
-            : "Please **upload a PDF** first using the sidebar.\n\n1. Choose your AI model\n2. Drop your PDF in the upload zone\n3. Click **Process Document**\n\nThen I can answer questions with page citations.",
-          sources: [],
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        }])
-      }, 400)
-      return
-    }
 
     setLoading(true)
     try {
@@ -119,7 +112,7 @@ export default function ChatTab({
       let sources  = []
       let backendConfidence = null
 
-      streamChat(
+      cancelStream.current = streamChat(
         { question: q, chat_history: chatHistory },
         (token) => {
           fullText += token
@@ -142,6 +135,7 @@ export default function ChatTab({
             }
             return u
           })
+          cancelStream.current = null
           setLoading(false)
           setTimeout(() => inputRef.current?.focus(), 100)
         },
@@ -151,6 +145,7 @@ export default function ChatTab({
             u[botMsgIndex] = { role: 'bot', content: `⚠️ ${err}`, sources: [], streaming: false, time: '' }
             return u
           })
+          cancelStream.current = null
           setLoading(false)
         }
       )
@@ -190,90 +185,8 @@ export default function ChatTab({
     sendMessage(input)
   }
 
-  const handlePlusClick = () => {
-    if (uploading) return
-    fileInputRef.current?.click()
-  }
-
-  const handleFileSelect = async (e) => {
-    const picked = Array.from(e.target.files || [])
-    e.target.value = ''
-    if (!picked.length) return
-
-    const invalid = picked.find(f => f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf'))
-    if (invalid) {
-      toast.error(`"${invalid.name}" is not a PDF file. Please select PDF files only.`)
-      return
-    }
-
-    const tooLarge = picked.find(f => f.size > MAX_FILE_MB * 1024 * 1024)
-    if (tooLarge) {
-      toast.error(`"${tooLarge.name}" is too large. Each PDF must be under ${MAX_FILE_MB}MB.`)
-      return
-    }
-
-    setUploading(true)
-    const toastId = toast.loading(
-      picked.length === 1
-        ? (
-            <div>
-              <strong>Processing "{picked[0].name}"...</strong>
-              <div style={{fontSize: '0.85em', marginTop: '4px', opacity: 0.8}}>
-                Extracting text and creating embeddings
-              </div>
-            </div>
-          )
-        : (
-            <div>
-              <strong>Processing {picked.length} PDFs...</strong>
-              <div style={{fontSize: '0.85em', marginTop: '4px', opacity: 0.8}}>
-                This may take 10-30 seconds
-              </div>
-            </div>
-          )
-    )
-
-    const fd = new FormData()
-    picked.forEach(f => fd.append('files', f))
-    fd.append('groq_api_key', '')
-    fd.append('model_label', selectedModel)
-    fd.append('chunk_size', '1000')
-    fd.append('chunk_overlap', '200')
-
-    try {
-      const res = await uploadPDFs(fd)
-      toast.success(
-        <div>
-          <strong>✅ {res.data.message}</strong>
-          <div style={{fontSize: '0.85em', marginTop: '4px', opacity: 0.9}}>
-            {res.data.num_pages} pages · {res.data.num_chunks} chunks indexed
-          </div>
-          <div style={{fontSize: '0.8em', marginTop: '2px', opacity: 0.7}}>
-            You can now ask questions!
-          </div>
-        </div>,
-        { id: toastId, duration: 5000 }
-      )
-      saveToHistory(res.data.pdf_names, res.data.num_pages, res.data.num_chunks)
-      onUploaded?.()
-    } catch (err) {
-      const errorMessage = err.response?.data?.detail || err.message || 'Upload failed'
-      toast.error(
-        <div>
-          <strong>❌ Upload Failed</strong>
-          <div style={{fontSize: '0.85em', marginTop: '4px'}}>
-            {errorMessage}
-          </div>
-        </div>,
-        { id: toastId, duration: 6000 }
-      )
-    } finally {
-      setUploading(false)
-    }
-  }
-
   const displayPrompts = suggestedQuestions?.length > 0
-    ? suggestedQuestions.slice(0, 4).map(q => ({ text: q, icon: '✦' }))
+    ? suggestedQuestions.slice(0, 4).map(q => ({ text: q, Icon: Sparkles }))
     : STARTER_PROMPTS
 
   return (
@@ -339,14 +252,14 @@ export default function ChatTab({
       </header>
 
       {/* ── Stage ──────────────────────────────────────────────── */}
-      <main className="chat-stage">
+      <main className={`chat-stage${!hasMessages ? ' chat-stage--empty' : ''}`}>
 
         {/* Empty state — centered hero + suggestions */}
         {!hasMessages && (
           <>
             <div className="chat-hero">
-              <div className="chat-hero-icon">
-                {session.loaded ? <Sparkles size={26} /> : <FileText size={26} />}
+              <div className={`chat-hero-icon${session.loaded ? '' : ' chat-hero-icon--brand'}`}>
+                {session.loaded ? <Sparkles size={26} aria-hidden="true" /> : <img src="/logo.svg" alt="" />}
               </div>
               <h2 className="chat-hero-title">
                 {session.loaded ? 'What can I help with?' : 'Chat with your PDF'}
@@ -354,35 +267,39 @@ export default function ChatTab({
               <p className="chat-hero-subtitle">
                 {session.loaded
                   ? 'Ask questions, get summaries, or explore your document.'
-                  : mobile
-                    ? 'Upload a PDF from the menu to get started.'
-                    : 'Upload a PDF from the sidebar, then ask anything about it.'}
+                  : 'Upload a PDF or pick a starter question to use after uploading.'}
               </p>
+              {!session.loaded && (
+                <button type="button" className="chat-upload-cta" onClick={onOpenSidebar}>
+                  <Upload size={16} aria-hidden="true" />
+                  Upload a PDF to begin
+                </button>
+              )}
             </div>
 
             <div className="chat-starters">
-              {displayPrompts.map(({ text, icon }) => (
-                <button
+              {displayPrompts.map(({ text, Icon }) => (
+                <motion.button
                   key={text}
                   type="button"
                   className="chat-starter-card"
+                  whileTap={{ scale: 0.98 }}
+                  aria-pressed={!session.loaded ? input === text : undefined}
                   onClick={() => {
-                    if (!session.loaded) { onOpenSidebar?.(); return }
+                    if (!session.loaded) {
+                      setInput(text)
+                      onOpenSidebar?.()
+                      return
+                    }
                     sendMessage(text)
                   }}
                 >
-                  <span className="chat-starter-icon">{icon}</span>
+                  <span className="chat-starter-icon" aria-hidden="true"><Icon size={18} /></span>
                   <span className="chat-starter-text">{text}</span>
-                </button>
+                </motion.button>
               ))}
             </div>
 
-            {!session.loaded && (
-              <button type="button" className="chat-upload-cta" onClick={onOpenSidebar}>
-                <Upload size={16} />
-                Upload a PDF to begin
-              </button>
-            )}
           </>
         )}
 
@@ -529,27 +446,15 @@ export default function ChatTab({
       {/* ── Composer (pinned bottom, ChatGPT-style) ────────────── */}
       <div className="chat-composer-wrap">
         <form className="chat-composer" onSubmit={handleSubmit}>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            multiple
-            className="chat-file-input"
-            onChange={handleFileSelect}
-            aria-hidden="true"
-            tabIndex={-1}
-          />
-
           <div className="chat-composer-box">
             <button
               type="button"
-              className={`chat-composer-icon-btn chat-composer-add${uploading ? ' is-uploading' : ''}`}
-              onClick={handlePlusClick}
-              disabled={uploading}
-              aria-label="Upload PDF"
-              title={uploading ? 'Processing PDF…' : 'Upload PDF'}
+              className="chat-composer-icon-btn chat-composer-add"
+              onClick={onOpenSidebar}
+              aria-label="Open document upload"
+              title="Open document upload"
             >
-              {uploading ? <Loader2 size={18} className="chat-spinner" /> : <Plus size={18} strokeWidth={2.25} />}
+              <Plus size={18} strokeWidth={2.25} />
             </button>
 
             <textarea
@@ -561,22 +466,14 @@ export default function ChatTab({
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(input) }
               }}
-              placeholder={
-                uploading
-                  ? 'Processing your document…'
-                  : session.loaded
-                    ? 'Message DocMind…'
-                    : 'Upload a PDF to start chatting…'
-              }
+              placeholder={session.loaded ? 'Message DocMind…' : 'Upload a PDF to start chatting…'}
               className="chat-composer-textarea"
               rows={1}
-              disabled={uploading}
             />
 
             <button
               type="button"
               onClick={handleMicToggle}
-              disabled={uploading}
               className={`chat-composer-icon-btn${listening ? ' is-recording' : ''}`}
               title={listening ? 'Stop dictation' : 'Dictate'}
               aria-label={listening ? 'Stop dictation' : 'Dictate'}
@@ -586,8 +483,8 @@ export default function ChatTab({
 
             <button
               type="submit"
-              disabled={loading || uploading || !input.trim()}
-              className={`chat-composer-send${input.trim() && !loading && !uploading ? ' is-ready' : ''}`}
+              disabled={loading || !session.loaded || !input.trim()}
+              className={`chat-composer-send${input.trim() && !loading && session.loaded ? ' is-ready' : ''}`}
               aria-label="Send message"
             >
               <ArrowUp size={17} />

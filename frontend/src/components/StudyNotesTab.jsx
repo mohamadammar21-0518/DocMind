@@ -47,7 +47,7 @@ export default function StudyNotesTab({ session }) {
             Interactive Study Notes
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', lineHeight: 1.6 }}>
-            DocMind AI parses complex text content to compile organized summaries, key definitions, contextual examples, visual conceptual layouts, and multiple practice questions to help you prepare for exams or presentations.
+            DocMind parses complex text content to compile organized summaries, key definitions, contextual examples, visual conceptual layouts, and multiple practice questions to help you prepare for exams or presentations.
           </p>
         </div>
 
