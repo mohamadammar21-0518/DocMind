@@ -6,7 +6,7 @@ import { BarChart2, ShieldCheck, CheckCircle2, Award, Clipboard, Download, HelpC
 const METRICS = [
   { key: 'faithfulness',      icon: ShieldCheck, label: 'Faithfulness',      desc: 'Measures if the answer is strictly grounded in the document source context, preventing hallucinations.' },
   { key: 'answer_relevancy',  icon: CheckCircle2, label: 'Answer Relevancy',  desc: 'Measures how well the generated answer directly addresses the user query.' },
-  { key: 'context_precision', icon: BarChart2, label: 'Context Precision', desc: 'Measures if the retrieved document chunks are accurate and precise to the question.' },
+  { key: 'context_precision', icon: BarChart2, label: 'Context Precision', desc: 'Checks whether the passages ranked highest support the generated answer.' },
 ]
 
 export default function EvaluationTab({ session }) {
@@ -21,6 +21,11 @@ export default function EvaluationTab({ session }) {
     setLoading(true)
     try {
       const res = await runEvaluation(qs)
+      if (res.data.error) {
+        setResults(null)
+        toast.error(res.data.error)
+        return
+      }
       setResults(res.data)
     } catch (e) { 
       toast.error(e.response?.data?.detail || 'Evaluation failed') 
@@ -64,14 +69,14 @@ export default function EvaluationTab({ session }) {
             RAGAS Quality Evaluation
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', lineHeight: 1.6 }}>
-            Run real-time automated diagnostic evaluations on your document search pipeline. DocMind AI tests retrieval accuracy using metrics defined by the <strong style={{ color: 'var(--accent)' }}>RAGAS framework</strong>.
+            Run real-time automated diagnostic evaluations on your document search pipeline. DocMind tests retrieval accuracy using metrics defined by the <strong style={{ color: 'var(--accent)' }}>RAGAS framework</strong>.
           </p>
         </div>
 
         {/* Diagnostic Metrics Row */}
         <div className="detail-grid" style={{ marginBottom: '1.5rem' }}>
           {METRICS.map(m => {
-            const hasScore = results && results[m.key] !== undefined
+            const hasScore = Number.isFinite(results?.[m.key])
             const score = hasScore ? results[m.key] : null
             return (
               <div key={m.key} className="glass-card feature-card" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
@@ -84,6 +89,7 @@ export default function EvaluationTab({ session }) {
                   <div style={{ fontWeight: 600, fontSize: '0.8rem', color: 'var(--text-primary)' }}>{m.label}</div>
                 </div>
                 <p style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>{m.desc}</p>
+                {results && !hasScore && <span>Score unavailable</span>}
                 {hasScore && (
                   <div style={{ marginTop: '0.4rem' }}>
                     <div style={{ fontSize: '1.6rem', fontWeight: 800, color: scoreColor(score), fontFamily: 'var(--font-display)' }}>
@@ -98,7 +104,7 @@ export default function EvaluationTab({ session }) {
         </div>
 
         {/* Global Evaluation score */}
-        {results && !results.error && (() => {
+        {results && METRICS.every(metric => Number.isFinite(results[metric.key])) && (() => {
           const overall = (results.faithfulness + results.answer_relevancy + results.context_precision) / 3
           return (
             <div className="glass-card surface-card-soft" style={{ padding: '1rem 1.2rem', background: 'var(--accent-muted)', border: '1px solid var(--border-accent)', marginBottom: '1.5rem' }}>

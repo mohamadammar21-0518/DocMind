@@ -1,7 +1,7 @@
-﻿import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Toaster, toast } from 'react-hot-toast'
-import { UserButton, useUser } from '@clerk/clerk-react'
+import { UserButton, useClerk, useUser } from '@clerk/clerk-react'
 import {
   MessageSquare, FileText, BookOpen, BarChart2, Sparkles,
   Sun, Moon, PanelLeftOpen, PanelLeftClose, Menu,
@@ -13,8 +13,8 @@ import SummaryTab from './components/SummaryTab'
 import StudyNotesTab from './components/StudyNotesTab'
 import EvaluationTab from './components/EvaluationTab'
 import AIInsightsPanel from './components/AIInsightsPanel'
-import { getSession, pingBackend, getSuggestedQuestions } from './api'
-import { slideInLeft, pageTransition } from './motion'
+import { configureAuth, getSession, pingBackend, getSuggestedQuestions } from './api'
+import { pageTransition } from './motion'
 
 const TABS = [
   { id: 'chat',     Icon: MessageSquare, full: 'Chat' },
@@ -26,16 +26,57 @@ const TABS = [
 
 const isMobile  = () => window.innerWidth <= 1024
 
+const toastStyle = {
+  background: 'var(--bg-card)', color: 'var(--text-primary)',
+  border: '1px solid var(--border)', borderRadius: 12,
+}
+
 export default function App() {
-  const { isLoaded, isSignedIn } = useUser()
+  const { isLoaded, isSignedIn, user } = useUser()
+  const clerk = useClerk()
+  const userId = user?.id
+
+  useLayoutEffect(() => {
+    configureAuth(() => clerk.session?.user.id === userId ? clerk.session.getToken() : null)
+    return () => configureAuth(async () => null)
+  }, [clerk, userId])
+
+  if (!isLoaded) {
+    return (
+      <div className="app-shell" style={{ minHeight: '100vh', alignItems: 'center', justifyContent: 'center' }}>
+        <Toaster position="top-right" toastOptions={{ style: toastStyle }} />
+        <div className="surface-card" style={{ padding: '1rem 1.2rem', color: 'var(--text-secondary)' }}>
+          Loading auth...
+        </div>
+      </div>
+    )
+  }
+
+  if (!isSignedIn || !userId) {
+    return (
+      <>
+        <Toaster position="top-right" toastOptions={{ style: toastStyle }} />
+        <LandingPage onEnter={() => {}} />
+      </>
+    )
+  }
+
+  return <Workspace key={userId} userId={userId} />
+}
+
+function Workspace({ userId }) {
+  const chatKey = 'docmind_chat:' + userId
+  const revision = useRef(0)
   const [activeTab,   setActiveTab]   = useState('chat')
   const [session,     setSession]     = useState({ loaded: false, pdf_names: [], num_pages: 0, num_chunks: 0 })
   const [chatHistory, setChatHistory] = useState(() => {
     try {
-      const saved = localStorage.getItem('docmind_chat')
+      const saved = localStorage.getItem(chatKey)
       return saved ? JSON.parse(saved) : []
     } catch { return [] }
   })
+  const [chatDraft, setChatDraft] = useState('')
+  const uploadControlRef = useRef(null)
   const [suggestedQuestions, setSuggestedQuestions] = useState([])
   const [loadingSug,  setLoadingSug]  = useState(false)
   const [selectedModel, setSelectedModel] = useState('GPT-OSS 20B (Fast)')
@@ -51,25 +92,44 @@ export default function App() {
   }, [theme])
 
   const refreshSession = async () => {
+    const requestedRevision = revision.current
     try {
       const r = await getSession()
+      if (requestedRevision !== revision.current) return
       setSession(r.data)
       if (r.data.loaded) fetchSuggestions()
     } catch {}
   }
 
+  const handleDocumentChange = data => {
+    revision.current += 1
+    setLoadingSug(false)
+    setSession(data ? { ...data, loaded: true } : { loaded: false, pdf_names: [], num_pages: 0, num_chunks: 0 })
+    setChatHistory([])
+    setSuggestedQuestions([])
+    if (data) fetchSuggestions()
+    else setChatDraft('')
+    if (mobile) setSidebarOpen(false)
+  }
+
+  const openDocumentUpload = () => {
+    setSidebarOpen(true)
+    requestAnimationFrame(() => uploadControlRef.current?.focus())
+  }
+
   const fetchSuggestions = async () => {
+    const requestedRevision = revision.current
     setLoadingSug(true)
     try {
       const r = await getSuggestedQuestions()
-      setSuggestedQuestions(r.data.questions)
+      if (requestedRevision === revision.current) setSuggestedQuestions(r.data.questions)
     } catch {}
-    finally { setLoadingSug(false) }
+    finally { if (requestedRevision === revision.current) setLoadingSug(false) }
   }
 
   useEffect(() => {
-    try { localStorage.setItem('docmind_chat', JSON.stringify(chatHistory)) } catch {}
-  }, [chatHistory])
+    try { localStorage.setItem(chatKey, JSON.stringify(chatHistory)) } catch {}
+  }, [chatHistory, chatKey])
 
   useEffect(() => { refreshSession() }, [])
 
@@ -104,31 +164,6 @@ export default function App() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
-  const toastStyle = {
-    background: 'var(--bg-card)', color: 'var(--text-primary)',
-    border: '1px solid var(--border)', borderRadius: 12,
-  }
-
-  if (!isLoaded) {
-    return (
-      <div className="app-shell" style={{ minHeight: '100vh', alignItems: 'center', justifyContent: 'center' }}>
-        <Toaster position="top-right" toastOptions={{ style: toastStyle }} />
-        <div className="surface-card" style={{ padding: '1rem 1.2rem', color: 'var(--text-secondary)' }}>
-          Loading auth...
-        </div>
-      </div>
-    )
-  }
-
-  if (!isSignedIn) {
-    return (
-      <>
-        <Toaster position="top-right" toastOptions={{ style: toastStyle }} />
-        <LandingPage onEnter={() => {}} />
-      </>
-    )
-  }
-
   return (
     <div className="app-shell">
       <Toaster position="top-right" toastOptions={{ style: toastStyle }} />
@@ -148,29 +183,18 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Left Sidebar */}
-      <AnimatePresence>
-        {sidebarOpen && (
-          <motion.aside
-            key="sidebar"
-            variants={slideInLeft}
-            initial="hidden"
-            animate="visible"
-            exit="exit"
-            style={{
-              width: 'var(--sidebar-width)', flexShrink: 0,
-              zIndex: mobile ? 200 : 10,
-              ...(mobile ? { position: 'fixed', top: 0, left: 0, bottom: 0, boxShadow: 'var(--shadow-xl)' } : {}),
-            }}
-          >
-            <Sidebar session={session} selectedModel={selectedModel} onModelChange={setSelectedModel} onUploaded={() => {
-              refreshSession()
-              setChatHistory([])
-              if (mobile) setSidebarOpen(false)
-            }} />
-          </motion.aside>
-        )}
-      </AnimatePresence>
+      <aside
+        hidden={!sidebarOpen}
+        style={{
+          width: 'var(--sidebar-width)', flexShrink: 0,
+          zIndex: mobile ? 200 : 10,
+          ...(mobile ? { position: 'fixed', top: 0, left: 0, bottom: 0, boxShadow: 'var(--shadow-xl)' } : {}),
+        }}
+      >
+        <Sidebar userId={userId} session={session} selectedModel={selectedModel}
+          onModelChange={setSelectedModel} onUploaded={handleDocumentChange} uploadControlRef={uploadControlRef}
+          onClose={mobile ? () => setSidebarOpen(false) : undefined} />
+      </aside>
 
       {/* Main workspace */}
       <div className={`workspace-shell${mobile ? ' workspace-shell--mobile' : ''}`}>
@@ -193,8 +217,8 @@ export default function App() {
             </motion.button>
 
             <div className="topbar-brand">
-              <img src="/logo.svg" alt="DocMind AI" className="topbar-brand-logo" />
-              <span className="topbar-brand-name gradient-text">DocMind AI</span>
+              <img src="/logo.svg" alt="DocMind" className="topbar-brand-logo" />
+              <span className="topbar-brand-name gradient-text">DocMind</span>
             </div>
 
             {/* live document status — hidden on mobile */}
@@ -270,6 +294,7 @@ export default function App() {
             >
               {activeTab === 'chat'     && (
                 <ChatTab
+                  key={revision.current}
                   session={session}
                   chatHistory={chatHistory}
                   setChatHistory={setChatHistory}
@@ -277,12 +302,9 @@ export default function App() {
                   onSuggest={fetchSuggestions}
                   loadingSug={loadingSug}
                   mobile={mobile}
-                  onOpenSidebar={() => setSidebarOpen(true)}
-                  selectedModel={selectedModel}
-                  onUploaded={() => {
-                    refreshSession()
-                    setChatHistory([])
-                  }}
+                  input={chatDraft}
+                  setInput={setChatDraft}
+                  onOpenSidebar={openDocumentUpload}
                 />
               )}
               {activeTab === 'summary'  && <SummaryTab session={session} />}

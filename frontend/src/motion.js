@@ -1,5 +1,5 @@
 /**
- * motion.js — Shared Framer Motion animation variants for DocMind AI v2
+ * motion.js — Shared Framer Motion animation variants for DocMind v2
  *
  * Premium animation system — consistent, performant, delightful.
  * Every component imports from here for unified motion language.
@@ -79,9 +79,9 @@ export const staggerFast = {
 
 /* ── Page / Tab Transition ─────────────────────────────────────────────────── */
 export const pageTransition = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 260, damping: 24 } },
-  exit:    { opacity: 0, y: -6, transition: { duration: 0.15, ease: [0.16, 1, 0.3, 1] } },
+  initial: { opacity: 0, y: 4 },
+  animate: { opacity: 1, y: 0, transition: { duration: 0.18, ease: 'easeOut' } },
+  exit:    { opacity: 0, transition: { duration: 0.1 } },
 }
 
 /* ── Card Reveal ───────────────────────────────────────────────────────────── */
@@ -130,8 +130,8 @@ export const tapScale = {
 }
 
 export const hoverGlow = {
-  boxShadow: '0 0 30px rgba(120, 119, 255, 0.15)',
-  borderColor: 'rgba(120, 119, 255, 0.4)',
+  boxShadow: '0 0 30px rgba(128, 128, 128, 0.12)',
+  borderColor: 'rgba(128, 128, 128, 0.4)',
   transition: { duration: 0.3 },
 }
 

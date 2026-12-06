@@ -40,7 +40,7 @@ export default function SummaryTab({ session }) {
             Comprehensive Document Summary
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', lineHeight: 1.6 }}>
-            DocMind AI uses a hierarchical <strong style={{ color: 'var(--accent)' }}>Map-Reduce algorithm</strong>. It splits long document formats into sub-chapters, processes them concurrently, then weaves the summaries back into a structured report.
+            DocMind uses a hierarchical <strong style={{ color: 'var(--accent)' }}>Map-Reduce algorithm</strong>. It splits long document formats into sub-chapters, processes them concurrently, then weaves the summaries back into a structured report.
           </p>
         </div>
 
