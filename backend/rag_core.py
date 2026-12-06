@@ -403,8 +403,8 @@ def rerank_documents(query, docs, top_k=4, llm=None):
             unique.append(doc)
 
     # ── Stage 1: CrossEncoder local reranking ──────────────────────────────────
-    cross_encoder = _get_cross_encoder()
-    if cross_encoder is not None and cross_encoder._available and len(unique) > 1:
+    cross_encoder = _get_cross_encoder() if len(unique) > 1 else None
+    if cross_encoder is not None and cross_encoder._available:
         try:
             unique = cross_encoder.score(query, unique)
             print(f"[RAG] CrossEncoder stage-1: {len(unique)} chunks scored")
@@ -900,7 +900,8 @@ def evaluate_rag(chain_dict, test_questions: list) -> dict:
 
     metrics = {
         "faithfulness": Faithfulness(),
-        "answer_relevancy": ResponseRelevancy(),
+        # Groq usage metadata can differ between completions in a batch.
+        "answer_relevancy": ResponseRelevancy(strictness=1),
         "context_precision": LLMContextPrecisionWithoutReference(),
     }
     result = evaluate(

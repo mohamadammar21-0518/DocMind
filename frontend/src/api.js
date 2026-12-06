@@ -47,6 +47,7 @@ export function streamChat(data, onToken, onSources, onDone, onError) {
 
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ''
+    let completed = false
     try {
       while (true) {
         const { done, value } = await reader.read()
@@ -61,13 +62,14 @@ export function streamChat(data, onToken, onSources, onDone, onError) {
           if (message.type === 'sources') onSources(message.sources, message.confidence)
           if (message.type === 'error') throw new Error(message.message)
           if (message.type === 'done') {
+            completed = true
             onDone()
             return
           }
         }
       }
     } finally {
-      await reader.cancel().catch(() => {})
+      if (!completed) await reader.cancel().catch(() => {})
       reader.releaseLock()
     }
   }

@@ -127,12 +127,13 @@ def ping():
 
 @app.get("/ready")
 def ready():
-    if not all(os.getenv(name) for name in ("CLERK_ISSUER", "CLERK_AUTHORIZED_PARTIES", "GROQ_API_KEY", "ADMIN_API_KEY")):
+    if not all(os.getenv(name) for name in ("CLERK_ISSUER", "CLERK_AUTHORIZED_PARTIES", "GROQ_API_KEY")):
         raise HTTPException(503, "Required application configuration is missing.")
     try:
         chroma_client().heartbeat()
         session_store.check_connection()
     except Exception as exc:
+        logger.exception("DocMind storage readiness check failed")
         raise HTTPException(503, "Storage unavailable.") from exc
     return {"ready": True}
 
@@ -253,10 +254,7 @@ def chat_stream(req: ChatRequest, session_id: OwnedSession):
     import json
     from langchain_core.messages import HumanMessage, AIMessage
 
-    chain_dict = qa_chain
-    chain      = chain_dict["chain"]
-    retriever  = chain_dict["retriever"]
-    rerank_llm = chain_dict.get("rerank_llm")
+    answer_from_context = qa_chain["answer_from_context"]
 
     messages = []
     for msg in req.chat_history:
@@ -266,9 +264,9 @@ def chat_stream(req: ChatRequest, session_id: OwnedSession):
             messages.append(AIMessage(content=msg["content"]))
 
     # Get sources first (LLM-judge reranked), with a real confidence score.
-    from rag_core import rerank_documents, _confidence_score
-    raw_docs   = retriever.invoke(req.question)
-    top_docs   = rerank_documents(req.question, raw_docs, top_k=4, llm=rerank_llm)
+    from rag_core import _confidence_score
+    top_docs = qa_chain["retrieve_context"](req.question)
+    context = "\n\n".join(doc.page_content for doc in top_docs)
     confidence = _confidence_score(top_docs)
     is_fallback = record.get("is_fallback", False)
     sources    = [
@@ -286,7 +284,9 @@ def chat_stream(req: ChatRequest, session_id: OwnedSession):
             # Send sources (with scores) + confidence first
             yield f"data: {json.dumps({'type': 'sources', 'sources': sources, 'confidence': confidence, 'fallback_embedding': is_fallback})}\n\n"
             # Stream the answer
-            async for chunk in chain.astream({"question": req.question, "chat_history": messages}):
+            async for chunk in answer_from_context.astream({
+                "question": req.question, "chat_history": messages, "context": context,
+            }):
                 if chunk:
                     yield f"data: {json.dumps({'type': 'token', 'token': chunk})}\n\n"
             yield f"data: {json.dumps({'type': 'done'})}\n\n"

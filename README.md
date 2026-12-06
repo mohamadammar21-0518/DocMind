@@ -1,5 +1,7 @@
 # 🧠 DocMind AI
 
+> Run the current DocMind app with the [local setup](CICD_SETUP.md). It serves the frontend and backend together at http://127.0.0.1:5173.
+
 <div align="center">
   
   ![AWS](https://img.shields.io/badge/AWS-232F3E?style=for-the-badge&logo=amazon-aws&logoColor=white)
