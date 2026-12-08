@@ -6,7 +6,8 @@ settings="$HOME/.config/docmind-deploy"
 state="$HOME/.local/state/docmind-deploy"
 app=docmind-unified
 backup=docmind-unified-previous
-github_repo=mohamadammar21-0518/DocMind-AI
+# The numeric ID stays the same if the GitHub repository is renamed.
+github_repo_id=1244071804
 
 mkdir -p "$state"
 exec 9>"$state/lock"
@@ -56,7 +57,7 @@ if [[ "$current" == "$image" ]] && ready; then
   exit 0
 fi
 
-runs_url="https://api.github.com/repos/$github_repo/actions/workflows/ci.yml/runs"
+runs_url="https://api.github.com/repositories/$github_repo_id/actions/workflows/ci.yml/runs"
 run=$(curl -fsS --retry 2 --max-time 15 \
   -H 'Accept: application/vnd.github+json' \
   "$runs_url?branch=main&head_sha=$sha&per_page=1" |
