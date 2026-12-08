@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import toast from 'react-hot-toast'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useDropzone } from 'react-dropzone'
 import {
   ArrowUp, Copy, RefreshCw, Trash2, Download,
   Star, Bot, Info, HelpCircle,
@@ -9,6 +10,7 @@ import {
   ChevronDown, Upload, Sparkles, FileText, User, Plus, List, Lightbulb, Target, BookOpen,
 } from 'lucide-react'
 import { STARTER_QUESTIONS } from '../starterQuestions'
+import { PDF_PICKER_OPTIONS } from '../pdfUpload'
 import { streamChat } from '../api'
 import { messageAppear } from '../motion'
 import { useDictation } from '../hooks/useDictation'
@@ -24,7 +26,7 @@ export default function ChatTab({
   setChatHistory,
   mobile = false,
   onOpenSidebar,
-  onChoosePdf,
+  onPdfSelection,
   input,
   setInput,
 }) {
@@ -34,6 +36,11 @@ export default function ChatTab({
   const inputRef  = useRef(null)
   const scrollRef = useRef(null)
   const cancelStream = useRef(null)
+  const { getInputProps: getPdfInputProps, open: openPdfPicker } = useDropzone({
+    ...PDF_PICKER_OPTIONS,
+    preventDropOnDocument: false,
+    onDrop: onPdfSelection,
+  })
 
   useEffect(() => () => {
     if (!cancelStream.current) return
@@ -246,10 +253,13 @@ export default function ChatTab({
                   : 'Upload a PDF or pick a starter question to use after uploading.'}
               </p>
               {!session.loaded && (
-                <button type="button" className="chat-upload-cta" onClick={onChoosePdf}>
-                  <Upload size={16} aria-hidden="true" />
-                  Upload a PDF to begin
-                </button>
+                <>
+                  <input {...getPdfInputProps()} />
+                  <button type="button" className="chat-upload-cta" onClick={openPdfPicker}>
+                    <Upload size={16} aria-hidden="true" />
+                    Upload a PDF to begin
+                  </button>
+                </>
               )}
             </div>
 

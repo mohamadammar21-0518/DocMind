@@ -4,7 +4,7 @@ import { Toaster, toast } from 'react-hot-toast'
 import { UserButton, useClerk, useUser } from '@clerk/clerk-react'
 import {
   MessageSquare, FileText, BookOpen, BarChart2, Sparkles,
-  Sun, Moon, PanelLeftOpen, PanelLeftClose, Menu,
+  Sun, Moon, PanelLeftOpen, PanelLeftClose, Menu, UserRound,
 } from 'lucide-react'
 import LandingPage from './components/LandingPage'
 import Sidebar from './components/Sidebar'
@@ -65,6 +65,7 @@ export default function App() {
 }
 
 function Workspace({ userId }) {
+  const clerk = useClerk()
   const chatKey = 'docmind_chat:' + userId
   const revision = useRef(0)
   const [activeTab,   setActiveTab]   = useState('chat')
@@ -83,6 +84,19 @@ function Workspace({ userId }) {
   const [theme,       setTheme]       = useState(() =>
     localStorage.getItem('docmind_theme') || 'dark'
   )
+
+  const profileAppearance = theme === 'dark' ? {
+    variables: {
+      colorBackground: '#242424',
+      colorForeground: '#f5f5f5',
+      colorMutedForeground: '#b5b5b5',
+      colorNeutral: '#ffffff',
+      colorPrimary: '#f5f5f5',
+      colorPrimaryForeground: '#161616',
+      colorInputBackground: '#191919',
+      colorInputForeground: '#f5f5f5',
+    },
+  } : undefined
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -111,9 +125,10 @@ function Workspace({ userId }) {
     requestAnimationFrame(() => uploadControlRef.current?.focus())
   }
 
-  const choosePdf = () => {
-    setSidebarOpen(true)
-    uploadControlRef.current?.open()
+  const stageChatPdfs = (accepted, rejected) => {
+    if (!accepted.length && !rejected.length) return
+    uploadControlRef.current?.stageFiles(accepted, rejected)
+    openDocumentUpload()
   }
 
   useEffect(() => {
@@ -263,9 +278,17 @@ function Workspace({ userId }) {
               </AnimatePresence>
             </motion.button>
 
-            {/* Profile pill */}
+            <button
+              type="button"
+              className="icon-btn topbar-profile-edit"
+              aria-haspopup="dialog"
+              onClick={() => clerk.openUserProfile({ appearance: profileAppearance })}
+            >
+              <UserRound size={14} aria-hidden="true" />
+              Profile
+            </button>
             <div className="topbar-profile">
-              <UserButton afterSignOutUrl="/" />
+              <UserButton afterSignOutUrl="/" userProfileProps={{ appearance: profileAppearance }} />
             </div>
           </div>
         </header>
@@ -291,7 +314,7 @@ function Workspace({ userId }) {
                   input={chatDraft}
                   setInput={setChatDraft}
                   onOpenSidebar={openDocumentUpload}
-                  onChoosePdf={choosePdf}
+                  onPdfSelection={stageChatPdfs}
                 />
               )}
               {activeTab === 'summary'  && <SummaryTab session={session} />}

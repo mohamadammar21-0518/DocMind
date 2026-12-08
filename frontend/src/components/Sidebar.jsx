@@ -4,6 +4,7 @@ import { useDropzone } from 'react-dropzone'
 import toast from 'react-hot-toast'
 import { Bot, Settings, Upload, FileText, CheckCircle, ChevronDown, X, Trash2, File, Database, HelpCircle, Server } from 'lucide-react'
 import { uploadPDFs, clearSession } from '../api'
+import { PDF_PICKER_OPTIONS } from '../pdfUpload'
 import DocumentHistory, { saveToHistory } from './DocumentHistory'
 import { accordion } from '../motion'
 
@@ -13,7 +14,6 @@ const MODELS = [
 ]
 
 const MAX_FILES = 10
-const MAX_PDF_BYTES = 15 * 1024 * 1024
 
 export default function Sidebar({ userId, session, onUploaded, selectedModel, onModelChange, uploadControlRef, onClose }) {
   const [chunkSize,    setChunkSize]    = useState(1000)
@@ -31,28 +31,29 @@ export default function Sidebar({ userId, session, onUploaded, selectedModel, on
   const model    = selectedModel ?? MODELS[0].label
   const setModel = onModelChange ?? (() => {})
 
-  const { getRootProps, getInputProps, rootRef, isDragActive, open } = useDropzone({
-    accept: { 'application/pdf': ['.pdf'] },
+  const stageFiles = (accepted, rejected) => {
+    if (busy) return
+    const remaining = MAX_FILES - files.length
+    setFiles(current => [...current, ...accepted].slice(0, MAX_FILES))
+    const problems = rejected.map(({ file, errors }) =>
+      errors.some(item => item.code === 'file-too-large')
+        ? `${file.name} exceeds 15 MB.`
+        : `${file.name} must be a PDF.`
+    )
+    if (accepted.length > remaining) problems.push('Select up to 10 PDFs.')
+    setError(problems.join(' '))
+  }
+
+  const { getRootProps, getInputProps, rootRef, isDragActive } = useDropzone({
+    ...PDF_PICKER_OPTIONS,
     disabled: busy,
-    maxSize: MAX_PDF_BYTES,
-    multiple: true,
-    onDrop(accepted, rejected) {
-      const remaining = MAX_FILES - files.length
-      setFiles(current => [...current, ...accepted].slice(0, MAX_FILES))
-      const problems = rejected.map(({ file, errors }) =>
-        errors.some(item => item.code === 'file-too-large')
-          ? `${file.name} exceeds 15 MB.`
-          : `${file.name} must be a PDF.`
-      )
-      if (accepted.length > remaining) problems.push('Select up to 10 PDFs.')
-      setError(problems.join(' '))
-    },
+    onDrop: stageFiles,
   })
 
   useImperativeHandle(uploadControlRef, () => ({
     focus: () => rootRef.current?.focus(),
-    open: () => { if (!busy) open() },
-  }), [busy, open, rootRef])
+    stageFiles,
+  }))
 
   async function handleUpload() {
     if (busy || !files.length) return
