@@ -4,6 +4,11 @@ DocMind is a workspace for reading and asking questions about PDFs. Upload docum
 
 [Open DocMind](https://3.26.155.209)
 
+## Start with the code
+
+- [Retrieval and answer generation](backend/rag_core.py) combines vector and BM25 search before streaming an answer with citations.
+- [Evaluation coverage](backend/tests/test_ragas_evaluation.py) checks that the evaluation uses the passages supplied for the answer.
+
 ## Using DocMind
 
 1. Sign in and select **Upload a PDF to begin** in Chat, or choose files from the sidebar.
